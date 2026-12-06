@@ -26,6 +26,8 @@ Remote keys while playing:
 | Down, Channel -, ⏭ | Next video | Next song |
 | Back | Back to the folder | Back to the folder |
 
+The app shows Chinese (U盘播放器) when the TV is set to Chinese, English otherwise.
+
 Any key shows the name and time for a few seconds; on music the screen goes black again after that.
 
 Plays MP4, MKV, WebM, MOV, AVI, TS, FLV, MPG videos and MP3, FLAC, M4A/AAC, OGG/Opus, WAV music. AC3, E-AC3, DTS and TrueHD sound is decoded in software when the TV can't.

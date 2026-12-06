@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">U盘播放器</string>
+    <string name="drives">选择U盘</string>
+    <string name="no_drives">没有找到U盘，请插入。</string>
+    <string name="usb">U盘</string>
+    <string name="empty_folder">这里没有文件夹、视频或音乐。</string>
+    <string name="cant_read">无法打开此文件夹。</string>
+    <string name="need_access">U盘播放器需要读取文件的权限才能播放。</string>
+    <string name="allow">允许访问</string>
+    <string name="continue_video">继续：%s</string>
+    <string name="play_videos">播放视频（%d）</string>
+    <string name="shuffle_videos">随机播放视频</string>
+    <string name="shuffle_all">随机播放所有文件夹（%d）</string>
+    <string name="play_music">播放音乐（%d）</string>
+    <plurals name="stop_after_videos">
+        <item quantity="other">播放 %d 个视频后停止</item>
+    </plurals>
+    <string name="stop_after_min">播放 %d 分钟后停止</string>
+    <string name="dont_stop">不自动停止</string>
+    <string name="stop_title">自动停止播放视频</string>
+    <plurals name="after_videos">
+        <item quantity="other">%d 个视频后</item>
+    </plurals>
+    <string name="after_min">%d 分钟后</string>
+    <string name="video_n_limit">视频 %1$d/%2$d · %3$d 个后停止</string>
+    <string name="video_n_until">视频 %1$d/%2$d · %3$s 停止</string>
+    <plurals name="stopped_after">
+        <item quantity="other">已播放 %d 个视频，停止播放</item>
+    </plurals>
+    <string name="stopped_after_min">已播放 %d 分钟，停止播放</string>
+    <string name="nothing_to_play">此文件夹中没有可播放的内容。</string>
+    <string name="cant_play">无法播放：%s</string>
+    <string name="cant_play_any">此文件夹中的文件都无法播放。</string>
+    <string name="video_n">视频 %1$d/%2$d</string>
+    <string name="song_n">歌曲 %1$d/%2$d</string>
+    <string name="info">%1$s · %2$s</string>
+    <string name="info_paused">%1$s · %2$s · 已暂停</string>
+</resources>
