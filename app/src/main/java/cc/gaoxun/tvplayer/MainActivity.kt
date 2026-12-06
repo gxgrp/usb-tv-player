@@ -1,6 +1,7 @@
 package cc.gaoxun.tvplayer
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -82,11 +83,7 @@ class MainActivity : ComponentActivity() {
         playVideos.setOnClickListener { play(PlayerActivity.MODE_VIDEO, 0, shuffle = false) }
         shuffleVideos.setOnClickListener { play(PlayerActivity.MODE_VIDEO, 0, shuffle = true) }
         shuffleAll.setOnClickListener { play(PlayerActivity.MODE_VIDEO, 0, shuffle = true, all = true) }
-        stopAfter.setOnClickListener {
-            val next = when (val n = stopAfterCount()) { 0 -> 1; 10 -> 0; else -> n + 1 }
-            prefs.edit().putInt("stopAfter", next).apply()
-            showStopAfter()
-        }
+        stopAfter.setOnClickListener { chooseStop() }
         showStopAfter()
         playMusic.setOnClickListener { play(PlayerActivity.MODE_MUSIC, 0, shuffle = false) }
         allow.setOnClickListener { askAccess() }
@@ -256,12 +253,43 @@ class MainActivity : ComponentActivity() {
         actions.visibility = View.VISIBLE
     }
 
-    /** Videos to play before stopping; 0 means don't stop. */
-    private fun stopAfterCount() = prefs.getInt("stopAfter", 5)
+    /** Videos to play before stopping; 0 means don't stop, or stop by time instead. */
+    private fun stopAfterCount() = if (stopMinutes() > 0) 0 else prefs.getInt("stopAfter", 5)
+
+    /** Minutes of playing before stopping; 0 means stop by count, or not at all. */
+    private fun stopMinutes() = prefs.getInt("stopMinutes", 0)
 
     private fun showStopAfter() {
         val n = stopAfterCount()
-        stopAfter.text = if (n == 0) getString(R.string.dont_stop) else getString(R.string.stop_after, n)
+        val min = stopMinutes()
+        stopAfter.text = when {
+            min > 0 -> getString(R.string.stop_after_min, min)
+            n > 0 -> resources.getQuantityString(R.plurals.stop_after_videos, n, n)
+            else -> getString(R.string.dont_stop)
+        }
+    }
+
+    /** Count and minutes for each choice, in the order shown. */
+    private val stopChoices = listOf(0 to 0) + (1..10).map { it to 0 } + listOf(15, 30, 45, 60, 90, 120).map { 0 to it }
+
+    private fun chooseStop() {
+        val labels = stopChoices.map { (n, min) ->
+            when {
+                min > 0 -> getString(R.string.after_min, min)
+                n > 0 -> resources.getQuantityString(R.plurals.after_videos, n, n)
+                else -> getString(R.string.dont_stop)
+            }
+        }.toTypedArray()
+        val now = stopChoices.indexOf(stopAfterCount() to stopMinutes()).coerceAtLeast(0)
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(R.string.stop_title)
+            .setSingleChoiceItems(labels, now) { dialog, which ->
+                val (n, min) = stopChoices[which]
+                prefs.edit().putInt("stopAfter", n).putInt("stopMinutes", min).apply()
+                showStopAfter()
+                dialog.dismiss()
+            }
+            .show()
     }
 
     private fun showMessage(text: String?) {
@@ -290,6 +318,7 @@ class MainActivity : ComponentActivity() {
                 .putExtra(PlayerActivity.EXTRA_SHUFFLE, shuffle)
                 .putExtra(PlayerActivity.EXTRA_ALL, all)
                 .putExtra(PlayerActivity.EXTRA_STOP_AFTER, if (mode == PlayerActivity.MODE_VIDEO) stopAfterCount() else 0)
+                .putExtra(PlayerActivity.EXTRA_STOP_MINUTES, if (mode == PlayerActivity.MODE_VIDEO) stopMinutes() else 0)
         )
     }
 

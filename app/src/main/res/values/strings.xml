@@ -13,10 +13,25 @@
     <string name="shuffle_videos">Shuffle videos</string>
     <string name="shuffle_all">Shuffle all folders (%d)</string>
     <string name="play_music">Play music (%d)</string>
-    <string name="stop_after">Stop after %d</string>
+    <plurals name="stop_after_videos">
+        <item quantity="one">Stop after %d video</item>
+        <item quantity="other">Stop after %d videos</item>
+    </plurals>
+    <string name="stop_after_min">Stop after %d min</string>
     <string name="dont_stop">Don\'t stop</string>
+    <string name="stop_title">Stop playing videos</string>
+    <plurals name="after_videos">
+        <item quantity="one">After %d video</item>
+        <item quantity="other">After %d videos</item>
+    </plurals>
+    <string name="after_min">After %d min</string>
     <string name="video_n_limit">Video %1$d of %2$d · stops after %3$d</string>
-    <string name="stopped_after">Stopped after %d videos</string>
+    <string name="video_n_until">Video %1$d of %2$d · stops at %3$s</string>
+    <plurals name="stopped_after">
+        <item quantity="one">Stopped after %d video</item>
+        <item quantity="other">Stopped after %d videos</item>
+    </plurals>
+    <string name="stopped_after_min">Stopped after %d min</string>
     <string name="nothing_to_play">Nothing to play in this folder.</string>
     <string name="cant_play">Can\'t play: %s</string>
     <string name="cant_play_any">Can\'t play any file in this folder.</string>

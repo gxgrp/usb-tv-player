@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.format.DateFormat
 import android.view.KeyEvent
 import android.view.View
 import android.widget.ProgressBar
@@ -25,6 +26,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import java.io.File
+import java.util.Date
 
 /** Plays a folder's videos (in order or shuffled, optionally with its subfolders; stops at the end) or its music (in order, looping, black screen). */
 @OptIn(UnstableApi::class)
@@ -36,6 +38,7 @@ class PlayerActivity : Activity() {
         const val EXTRA_SHUFFLE = "shuffle"
         const val EXTRA_ALL = "all"
         const val EXTRA_STOP_AFTER = "stopAfter"
+        const val EXTRA_STOP_MINUTES = "stopMinutes"
         const val MODE_VIDEO = "video"
         const val MODE_MUSIC = "music"
         private const val SEEK_MS = 10_000L
@@ -54,6 +57,14 @@ class PlayerActivity : Activity() {
     private var failuresInARow = 0
     private var stopAfter = 0
     private var finished = 0
+    private var stopMinutes = 0
+    /** Clock time the time stop ends play, as shown in the overlay. */
+    private var stopAt = ""
+
+    private val timeUp = Runnable {
+        Toast.makeText(this, getString(R.string.stopped_after_min, stopMinutes), Toast.LENGTH_LONG).show()
+        finish()
+    }
     private var hideAt = 0L
     private val main = Handler(Looper.getMainLooper())
     private lateinit var resume: Resume
@@ -99,6 +110,13 @@ class PlayerActivity : Activity() {
         val all = !music && intent.getBooleanExtra(EXTRA_ALL, false)
         ordered = !music && !all && !intent.getBooleanExtra(EXTRA_SHUFFLE, false)
         stopAfter = if (music) 0 else intent.getIntExtra(EXTRA_STOP_AFTER, 0)
+        stopMinutes = if (music) 0 else intent.getIntExtra(EXTRA_STOP_MINUTES, 0)
+        if (stopMinutes > 0) {
+            // Counted from the start, paused or not, like a bedtime timer.
+            val ms = stopMinutes * 60_000L
+            main.postDelayed(timeUp, ms)
+            stopAt = DateFormat.getTimeFormat(this).format(Date(System.currentTimeMillis() + ms))
+        }
         Thread {
             val found = when {
                 all -> Media.allVideos(dir)
@@ -170,7 +188,7 @@ class PlayerActivity : Activity() {
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && stopAfter > 0 && ++finished >= stopAfter) {
                     player.pause()
                     keepPlace = true
-                    Toast.makeText(this@PlayerActivity, getString(R.string.stopped_after, finished), Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@PlayerActivity, resources.getQuantityString(R.plurals.stopped_after, finished, finished), Toast.LENGTH_LONG).show()
                     finish()
                     return
                 }
@@ -317,6 +335,7 @@ class PlayerActivity : Activity() {
         val count = when {
             music -> getString(R.string.song_n, index + 1, files.size)
             stopAfter > 0 -> getString(R.string.video_n_limit, index + 1, files.size, stopAfter)
+            stopMinutes > 0 -> getString(R.string.video_n_until, index + 1, files.size, stopAt)
             else -> getString(R.string.video_n, index + 1, files.size)
         }
         val duration = player.duration
