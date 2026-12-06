@@ -21,18 +21,26 @@
             android:textSize="26sp"
             android:textStyle="bold" />
 
-        <LinearLayout
+        <HorizontalScrollView
             android:id="@+id/actions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:orientation="horizontal"
+            android:scrollbars="none"
             android:visibility="gone">
 
-            <Button android:id="@+id/play_videos" style="@style/ActionButton" />
-            <Button android:id="@+id/shuffle_videos" style="@style/ActionButton" android:text="@string/shuffle_videos" />
-            <Button android:id="@+id/play_music" style="@style/ActionButton" />
-        </LinearLayout>
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button android:id="@+id/play_videos" style="@style/ActionButton" />
+                <Button android:id="@+id/shuffle_videos" style="@style/ActionButton" android:text="@string/shuffle_videos" />
+                <Button android:id="@+id/shuffle_all" style="@style/ActionButton" android:visibility="gone" />
+                <Button android:id="@+id/stop_after" style="@style/ActionButton" />
+                <Button android:id="@+id/play_music" style="@style/ActionButton" />
+            </LinearLayout>
+        </HorizontalScrollView>
 
         <TextView
             android:id="@+id/message"

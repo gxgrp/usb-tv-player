@@ -10,7 +10,12 @@
     <string name="allow">Allow access</string>
     <string name="play_videos">Play videos (%d)</string>
     <string name="shuffle_videos">Shuffle videos</string>
+    <string name="shuffle_all">Shuffle all folders (%d)</string>
     <string name="play_music">Play music (%d)</string>
+    <string name="stop_after">Stop after %d</string>
+    <string name="dont_stop">Don\'t stop</string>
+    <string name="video_n_limit">Video %1$d of %2$d · stops after %3$d</string>
+    <string name="stopped_after">Stopped after %d videos</string>
     <string name="nothing_to_play">Nothing to play in this folder.</string>
     <string name="cant_play">Can\'t play: %s</string>
     <string name="cant_play_any">Can\'t play any file in this folder.</string>

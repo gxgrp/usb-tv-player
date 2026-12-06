@@ -29,6 +29,21 @@ object Media {
         return Listing(folders.sortedWith(byName), videos.sortedWith(byName), songs.sortedWith(byName))
     }
 
+    /** Videos in this folder and all folders inside it, at most [limit]. */
+    fun allVideos(dir: File, limit: Int = 50_000): List<File> {
+        val out = ArrayList<File>()
+        val seen = HashSet<String>()
+        val pending = ArrayDeque(listOf(dir))
+        while (pending.isNotEmpty() && out.size < limit) {
+            val d = pending.removeFirst()
+            if (!seen.add(runCatching { d.canonicalPath }.getOrDefault(d.path))) continue
+            val l = list(d) ?: continue
+            out.addAll(l.videos)
+            pending.addAll(l.folders)
+        }
+        return if (out.size > limit) out.subList(0, limit) else out
+    }
+
     val byName: Comparator<File> = Comparator { a, b -> naturalCompare(a.name, b.name) }
 
     /** Compares names so "2" sorts before "10"; letters ignore case. */

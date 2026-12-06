@@ -30,6 +30,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var actions: View
     private lateinit var playVideos: Button
     private lateinit var shuffleVideos: Button
+    private lateinit var shuffleAll: Button
+    private lateinit var stopAfter: Button
     private lateinit var playMusic: Button
     private lateinit var message: TextView
     private lateinit var allow: Button
@@ -61,6 +63,8 @@ class MainActivity : ComponentActivity() {
         actions = findViewById(R.id.actions)
         playVideos = findViewById(R.id.play_videos)
         shuffleVideos = findViewById(R.id.shuffle_videos)
+        shuffleAll = findViewById(R.id.shuffle_all)
+        stopAfter = findViewById(R.id.stop_after)
         playMusic = findViewById(R.id.play_music)
         message = findViewById(R.id.message)
         allow = findViewById(R.id.allow)
@@ -70,6 +74,13 @@ class MainActivity : ComponentActivity() {
 
         playVideos.setOnClickListener { play(PlayerActivity.MODE_VIDEO, 0, shuffle = false) }
         shuffleVideos.setOnClickListener { play(PlayerActivity.MODE_VIDEO, 0, shuffle = true) }
+        shuffleAll.setOnClickListener { play(PlayerActivity.MODE_VIDEO, 0, shuffle = true, all = true) }
+        stopAfter.setOnClickListener {
+            val next = when (val n = stopAfterCount()) { 0 -> 1; 10 -> 0; else -> n + 1 }
+            prefs.edit().putInt("stopAfter", next).apply()
+            showStopAfter()
+        }
+        showStopAfter()
         playMusic.setOnClickListener { play(PlayerActivity.MODE_MUSIC, 0, shuffle = false) }
         allow.setOnClickListener { askAccess() }
         onBackPressedDispatcher.addCallback(this) { goBack() }
@@ -168,6 +179,11 @@ class MainActivity : ComponentActivity() {
         title.text = folder.path
         io.execute {
             val l = Media.list(folder)
+            // Counted after the list shows, since a whole drive can take a while.
+            if (l != null && l.folders.isNotEmpty()) io.execute {
+                val all = Media.allVideos(folder).size
+                main.post { if (id == loadId) showShuffleAll(all, l) }
+            }
             main.post {
                 if (id != loadId) return@post
                 listing = l
@@ -187,6 +203,8 @@ class MainActivity : ComponentActivity() {
                 playMusic.text = getString(R.string.play_music, l.songs.size)
                 playVideos.visibility = if (l.videos.isNotEmpty()) View.VISIBLE else View.GONE
                 shuffleVideos.visibility = if (l.videos.size > 1) View.VISIBLE else View.GONE
+                shuffleAll.visibility = View.GONE
+                stopAfter.visibility = playVideos.visibility
                 playMusic.visibility = if (l.songs.isNotEmpty()) View.VISIBLE else View.GONE
                 actions.visibility = if (l.videos.isEmpty() && l.songs.isEmpty()) View.GONE else View.VISIBLE
 
@@ -204,6 +222,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Shown only when folders inside hold videos too. */
+    private fun showShuffleAll(count: Int, l: Listing) {
+        if (count <= l.videos.size) return
+        shuffleAll.text = getString(R.string.shuffle_all, count)
+        shuffleAll.visibility = View.VISIBLE
+        stopAfter.visibility = View.VISIBLE
+        actions.visibility = View.VISIBLE
+    }
+
+    /** Videos to play before stopping; 0 means don't stop. */
+    private fun stopAfterCount() = prefs.getInt("stopAfter", 5)
+
+    private fun showStopAfter() {
+        val n = stopAfterCount()
+        stopAfter.text = if (n == 0) getString(R.string.dont_stop) else getString(R.string.stop_after, n)
+    }
+
     private fun showMessage(text: String?) {
         message.text = text
         message.visibility = if (text == null) View.GONE else View.VISIBLE
@@ -219,7 +254,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun play(mode: String, start: Int, shuffle: Boolean) {
+    private fun play(mode: String, start: Int, shuffle: Boolean, all: Boolean = false) {
         val folder = dir ?: return
         prefs.edit().putString("dir", folder.path).putString("root", root?.path).apply()
         startActivity(
@@ -228,6 +263,8 @@ class MainActivity : ComponentActivity() {
                 .putExtra(PlayerActivity.EXTRA_MODE, mode)
                 .putExtra(PlayerActivity.EXTRA_START, start.coerceAtLeast(0))
                 .putExtra(PlayerActivity.EXTRA_SHUFFLE, shuffle)
+                .putExtra(PlayerActivity.EXTRA_ALL, all)
+                .putExtra(PlayerActivity.EXTRA_STOP_AFTER, if (mode == PlayerActivity.MODE_VIDEO) stopAfterCount() else 0)
         )
     }
 

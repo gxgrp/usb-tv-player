@@ -26,7 +26,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import java.io.File
 
-/** Plays a folder's videos (in order or shuffled, stops at the end) or its music (in order, looping, black screen). */
+/** Plays a folder's videos (in order or shuffled, optionally with its subfolders; stops at the end) or its music (in order, looping, black screen). */
 @OptIn(UnstableApi::class)
 class PlayerActivity : Activity() {
     companion object {
@@ -34,6 +34,8 @@ class PlayerActivity : Activity() {
         const val EXTRA_MODE = "mode"
         const val EXTRA_START = "start"
         const val EXTRA_SHUFFLE = "shuffle"
+        const val EXTRA_ALL = "all"
+        const val EXTRA_STOP_AFTER = "stopAfter"
         const val MODE_VIDEO = "video"
         const val MODE_MUSIC = "music"
         private const val SEEK_MS = 10_000L
@@ -48,6 +50,8 @@ class PlayerActivity : Activity() {
     private var music = false
     private var files: List<File> = emptyList()
     private var failuresInARow = 0
+    private var stopAfter = 0
+    private var finished = 0
     private var hideAt = 0L
     private val main = Handler(Looper.getMainLooper())
 
@@ -75,8 +79,20 @@ class PlayerActivity : Activity() {
 
         val dir = File(intent.getStringExtra(EXTRA_DIR) ?: "")
         music = intent.getStringExtra(EXTRA_MODE) == MODE_MUSIC
-        val listing = Media.list(dir)
-        files = (if (music) listing?.songs else listing?.videos).orEmpty()
+        val all = !music && intent.getBooleanExtra(EXTRA_ALL, false)
+        stopAfter = if (music) 0 else intent.getIntExtra(EXTRA_STOP_AFTER, 0)
+        Thread {
+            val found = when {
+                all -> Media.allVideos(dir)
+                music -> Media.list(dir)?.songs
+                else -> Media.list(dir)?.videos
+            }.orEmpty()
+            main.post { if (!isFinishing && !isDestroyed) begin(found) }
+        }.start()
+    }
+
+    private fun begin(found: List<File>) {
+        files = found
         if (files.isEmpty()) {
             Toast.makeText(this, R.string.nothing_to_play, Toast.LENGTH_LONG).show()
             finish()
@@ -124,7 +140,16 @@ class PlayerActivity : Activity() {
             }
 
             // Music keeps the screen black: the overlay shows only when a key is pressed.
-            override fun onMediaItemTransition(item: MediaItem?, reason: Int) = refreshOverlay()
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                // Only videos played to the end count toward the stop; skipped ones don't.
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && stopAfter > 0 && ++finished >= stopAfter) {
+                    player.pause()
+                    Toast.makeText(this@PlayerActivity, getString(R.string.stopped_after, finished), Toast.LENGTH_LONG).show()
+                    finish()
+                    return
+                }
+                refreshOverlay()
+            }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) = refreshOverlay()
 
@@ -232,7 +257,11 @@ class PlayerActivity : Activity() {
     private fun updateOverlay() {
         val index = player.currentMediaItemIndex
         name.text = files.getOrNull(index)?.nameWithoutExtension ?: ""
-        val count = getString(if (music) R.string.song_n else R.string.video_n, index + 1, files.size)
+        val count = when {
+            music -> getString(R.string.song_n, index + 1, files.size)
+            stopAfter > 0 -> getString(R.string.video_n_limit, index + 1, files.size, stopAfter)
+            else -> getString(R.string.video_n, index + 1, files.size)
+        }
         val duration = player.duration
         val position = player.currentPosition
         val time = if (duration > 0) "${clock(position)} / ${clock(duration)}" else clock(position)
