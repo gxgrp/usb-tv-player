@@ -33,10 +33,12 @@ jobs:
           TVPLAYER_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           TVPLAYER_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           TVPLAYER_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease lintRelease
-
-      - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk "usb-tv-player-${GITHUB_REF_NAME//\//-}.apk"
+        run: |
+          name="usb-tv-player-${GITHUB_REF_NAME//\//-}"
+          ./gradlew assembleRelease lintRelease
+          cp app/build/outputs/apk/release/app-release.apk "$name-64bit.apk"
+          ./gradlew assembleRelease -Pabi=armeabi-v7a
+          cp app/build/outputs/apk/release/app-release.apk "$name-32bit.apk"
 
       - uses: actions/upload-artifact@v4
         with:

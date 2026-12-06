@@ -28,14 +28,18 @@ Plays MP4, MKV, WebM, MOV, AVI, TS, FLV, MPG videos and MP3, FLAC, M4A/AAC, OGG/
 
 ## Install
 
-Download `usb-tv-player-*.apk` from [Releases](../../releases), copy it to the USB drive, and open it with the TV's file manager (allow installing from unknown sources when asked). The app is built for 64-bit ARM only (`arm64-v8a`): on a TV that runs 32-bit Android, installing fails with "App not installed".
+Download an APK from [Releases](../../releases), copy it to the USB drive, and open it with the TV's file manager (allow installing from unknown sources when asked).
+
+- `usb-tv-player-*-64bit.apk` for TVs that run 64-bit Android (`arm64-v8a`).
+- `usb-tv-player-*-32bit.apk` for TVs that run 32-bit Android (`armeabi-v7a`), such as the 雷鸟 R625C. Many TVs run 32-bit Android on a 64-bit chip: if the 64-bit APK fails to install, use this one.
 
 ## Build
 
 JDK 21 and the Android SDK (platform 36):
 
 ```
-./gradlew assembleRelease
+./gradlew assembleRelease                      # 64-bit
+./gradlew assembleRelease -Pabi=armeabi-v7a    # 32-bit
 ```
 
 Without signing variables the release APK is signed with the debug key. A tag `v*` makes GitHub Actions build a signed APK and attach it to a release; the key comes from the repository secrets `KEYSTORE_B64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
