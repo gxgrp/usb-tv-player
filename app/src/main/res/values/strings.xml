@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">USB Player</string>
+    <string name="drives">Choose a USB drive</string>
+    <string name="no_drives">No USB drive found. Plug one in.</string>
+    <string name="usb">USB drive</string>
+    <string name="empty_folder">No folders, videos or music here.</string>
+    <string name="cant_read">Can\'t open this folder.</string>
+    <string name="need_access">USB Player needs access to your files to play them.</string>
+    <string name="allow">Allow access</string>
+    <string name="play_videos">Play videos (%d)</string>
+    <string name="shuffle_videos">Shuffle videos</string>
+    <string name="play_music">Play music (%d)</string>
+    <string name="nothing_to_play">Nothing to play in this folder.</string>
+    <string name="cant_play">Can\'t play: %s</string>
+    <string name="cant_play_any">Can\'t play any file in this folder.</string>
+    <string name="video_n">Video %1$d of %2$d</string>
+    <string name="song_n">Song %1$d of %2$d</string>
+    <string name="info">%1$s · %2$s</string>
+    <string name="info_paused">%1$s · %2$s · Paused</string>
+</resources>

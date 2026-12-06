@@ -1,0 +1,61 @@
+package cc.gaoxun.tvplayer
+
+import java.io.File
+
+/** What a folder holds, each list in natural name order. */
+class Listing(val folders: List<File>, val videos: List<File>, val songs: List<File>)
+
+object Media {
+    private val VIDEO = setOf("mp4", "m4v", "mkv", "webm", "mov", "avi", "ts", "3gp", "flv", "mpg", "mpeg")
+    private val AUDIO = setOf("mp3", "flac", "m4a", "aac", "ogg", "oga", "opus", "wav", "amr", "mka")
+
+    fun isVideo(f: File) = f.extension.lowercase() in VIDEO
+    fun isSong(f: File) = f.extension.lowercase() in AUDIO
+
+    /** Null if the folder can't be read. Hidden entries (".x", macOS "._x") are skipped. */
+    fun list(dir: File): Listing? {
+        val all = dir.listFiles() ?: return null
+        val visible = all.filter { !it.name.startsWith(".") && !it.isHidden }
+        val folders = ArrayList<File>()
+        val videos = ArrayList<File>()
+        val songs = ArrayList<File>()
+        for (f in visible) {
+            when {
+                f.isDirectory -> folders.add(f)
+                isVideo(f) -> videos.add(f)
+                isSong(f) -> songs.add(f)
+            }
+        }
+        return Listing(folders.sortedWith(byName), videos.sortedWith(byName), songs.sortedWith(byName))
+    }
+
+    val byName: Comparator<File> = Comparator { a, b -> naturalCompare(a.name, b.name) }
+
+    /** Compares names so "2" sorts before "10"; letters ignore case. */
+    fun naturalCompare(a: String, b: String): Int {
+        var i = 0
+        var j = 0
+        while (i < a.length && j < b.length) {
+            val ca = a[i]
+            val cb = b[j]
+            if (ca.isDigit() && cb.isDigit()) {
+                val si = i
+                val sj = j
+                while (i < a.length && a[i].isDigit()) i++
+                while (j < b.length && b[j].isDigit()) j++
+                val na = a.substring(si, i).trimStart('0')
+                val nb = b.substring(sj, j).trimStart('0')
+                if (na.length != nb.length) return na.length - nb.length
+                val c = na.compareTo(nb)
+                if (c != 0) return c
+            } else {
+                val c = ca.lowercaseChar().compareTo(cb.lowercaseChar())
+                if (c != 0) return c
+                i++
+                j++
+            }
+        }
+        val rest = (a.length - i) - (b.length - j)
+        return if (rest != 0) rest else a.compareTo(b)
+    }
+}

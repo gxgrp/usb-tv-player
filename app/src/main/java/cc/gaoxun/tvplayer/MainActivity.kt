@@ -1,0 +1,270 @@
+package cc.gaoxun.tvplayer
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
+import androidx.core.view.isVisible
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import java.io.File
+import java.util.concurrent.Executors
+
+class MainActivity : ComponentActivity() {
+    private class Entry(val label: String, val icon: Int, val file: File, val drive: Drive?)
+
+    private lateinit var title: TextView
+    private lateinit var actions: View
+    private lateinit var playVideos: Button
+    private lateinit var shuffleVideos: Button
+    private lateinit var playMusic: Button
+    private lateinit var message: TextView
+    private lateinit var allow: Button
+    private lateinit var list: RecyclerView
+    private val adapter = EntryAdapter()
+
+    private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private val prefs by lazy { getSharedPreferences("state", MODE_PRIVATE) }
+
+    /** The drive being browsed and the folder in it; both null on the drive list. */
+    private var root: File? = null
+    private var dir: File? = null
+    private var listing: Listing? = null
+    private var loadId = 0
+
+    private val mediaReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val current = dir
+            if (current != null && !current.exists()) showDrives(autoOpen = false)
+            else if (current == null) showDrives(autoOpen = intent.action == Intent.ACTION_MEDIA_MOUNTED)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        title = findViewById(R.id.title)
+        actions = findViewById(R.id.actions)
+        playVideos = findViewById(R.id.play_videos)
+        shuffleVideos = findViewById(R.id.shuffle_videos)
+        playMusic = findViewById(R.id.play_music)
+        message = findViewById(R.id.message)
+        allow = findViewById(R.id.allow)
+        list = findViewById(R.id.list)
+        list.layoutManager = LinearLayoutManager(this)
+        list.adapter = adapter
+
+        playVideos.setOnClickListener { play(PlayerActivity.MODE_VIDEO, 0, shuffle = false) }
+        shuffleVideos.setOnClickListener { play(PlayerActivity.MODE_VIDEO, 0, shuffle = true) }
+        playMusic.setOnClickListener { play(PlayerActivity.MODE_MUSIC, 0, shuffle = false) }
+        allow.setOnClickListener { askAccess() }
+        onBackPressedDispatcher.addCallback(this) { goBack() }
+
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_MEDIA_MOUNTED)
+            addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+            addAction(Intent.ACTION_MEDIA_REMOVED)
+            addAction(Intent.ACTION_MEDIA_EJECT)
+            addAction(Intent.ACTION_MEDIA_BAD_REMOVAL)
+            addDataScheme("file")
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(mediaReceiver, filter, RECEIVER_EXPORTED)
+        else registerReceiver(mediaReceiver, filter)
+
+        if (hasAccess()) start() else askAccess()
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(mediaReceiver)
+        io.shutdownNow()
+        super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // A drive may have been removed while a video played.
+        val current = dir
+        if (current != null && !current.exists()) showDrives(autoOpen = false)
+    }
+
+    private fun permissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+
+    private fun hasAccess() = permissions().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    private fun askAccess() = requestPermissions(permissions(), 1)
+
+    @Deprecated("Activity result API isn't worth a dependency for one request")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
+        @Suppress("DEPRECATION")
+        super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (hasAccess()) {
+            allow.visibility = View.GONE
+            start()
+        } else {
+            title.text = getString(R.string.app_name)
+            actions.visibility = View.GONE
+            adapter.submit(emptyList())
+            message.text = getString(R.string.need_access)
+            message.visibility = View.VISIBLE
+            allow.visibility = View.VISIBLE
+            allow.requestFocus()
+        }
+    }
+
+    /** Opens the last folder played if it's still there, else the drive list. */
+    private fun start() {
+        val last = prefs.getString("dir", null)?.let(::File)
+        val lastRoot = prefs.getString("root", null)?.let(::File)
+        if (last != null && lastRoot != null && last.isDirectory && last.canRead()) open(lastRoot, last)
+        else showDrives(autoOpen = true)
+    }
+
+    private fun showDrives(autoOpen: Boolean) {
+        root = null
+        dir = null
+        listing = null
+        val id = ++loadId
+        io.execute {
+            val drives = Drives.list(this)
+            main.post {
+                if (id != loadId) return@post
+                val usb = drives.filter { it.removable }
+                if (autoOpen && usb.size == 1) {
+                    open(usb[0].dir, usb[0].dir)
+                    return@post
+                }
+                title.text = getString(R.string.drives)
+                actions.visibility = View.GONE
+                showMessage(if (usb.isEmpty()) getString(R.string.no_drives) else null)
+                adapter.submit(drives.map {
+                    Entry(it.name, if (it.removable) R.drawable.ic_drive else R.drawable.ic_folder, it.dir, it)
+                })
+                list.post { list.getChildAt(0)?.requestFocus() }
+            }
+        }
+    }
+
+    private fun open(driveRoot: File, folder: File, focus: File? = null) {
+        root = driveRoot
+        dir = folder
+        listing = null
+        val id = ++loadId
+        title.text = folder.path
+        io.execute {
+            val l = Media.list(folder)
+            main.post {
+                if (id != loadId) return@post
+                listing = l
+                if (l == null) {
+                    actions.visibility = View.GONE
+                    adapter.submit(emptyList())
+                    showMessage(getString(R.string.cant_read))
+                    return@post
+                }
+                val entries = l.folders.map { Entry(it.name, R.drawable.ic_folder, it, null) } +
+                    l.videos.map { Entry(it.name, R.drawable.ic_video, it, null) } +
+                    l.songs.map { Entry(it.name, R.drawable.ic_music, it, null) }
+                adapter.submit(entries)
+                showMessage(if (entries.isEmpty()) getString(R.string.empty_folder) else null)
+
+                playVideos.text = getString(R.string.play_videos, l.videos.size)
+                playMusic.text = getString(R.string.play_music, l.songs.size)
+                playVideos.visibility = if (l.videos.isNotEmpty()) View.VISIBLE else View.GONE
+                shuffleVideos.visibility = if (l.videos.size > 1) View.VISIBLE else View.GONE
+                playMusic.visibility = if (l.songs.isNotEmpty()) View.VISIBLE else View.GONE
+                actions.visibility = if (l.videos.isEmpty() && l.songs.isEmpty()) View.GONE else View.VISIBLE
+
+                val at = focus?.let { f -> entries.indexOfFirst { it.file == f } } ?: -1
+                when {
+                    at >= 0 -> {
+                        list.scrollToPosition(at)
+                        list.post { list.findViewHolderForAdapterPosition(at)?.itemView?.requestFocus() }
+                    }
+                    actions.isVisible ->
+                        listOf(playVideos, playMusic).first { it.isVisible }.requestFocus()
+                    else -> list.post { list.getChildAt(0)?.requestFocus() }
+                }
+            }
+        }
+    }
+
+    private fun showMessage(text: String?) {
+        message.text = text
+        message.visibility = if (text == null) View.GONE else View.VISIBLE
+    }
+
+    private fun onEntry(e: Entry) {
+        val l = listing
+        when {
+            e.drive != null -> open(e.drive.dir, e.drive.dir)
+            e.file.isDirectory -> open(root ?: e.file, e.file)
+            l != null && Media.isVideo(e.file) -> play(PlayerActivity.MODE_VIDEO, l.videos.indexOf(e.file), false)
+            l != null && Media.isSong(e.file) -> play(PlayerActivity.MODE_MUSIC, l.songs.indexOf(e.file), false)
+        }
+    }
+
+    private fun play(mode: String, start: Int, shuffle: Boolean) {
+        val folder = dir ?: return
+        prefs.edit().putString("dir", folder.path).putString("root", root?.path).apply()
+        startActivity(
+            Intent(this, PlayerActivity::class.java)
+                .putExtra(PlayerActivity.EXTRA_DIR, folder.path)
+                .putExtra(PlayerActivity.EXTRA_MODE, mode)
+                .putExtra(PlayerActivity.EXTRA_START, start.coerceAtLeast(0))
+                .putExtra(PlayerActivity.EXTRA_SHUFFLE, shuffle)
+        )
+    }
+
+    /** Back goes up one folder, then to the drive list, then leaves. */
+    private fun goBack() {
+        val current = dir
+        val r = root
+        when {
+            current == null -> finish()
+            r == null || current == r || current.parentFile == null -> showDrives(autoOpen = false)
+            else -> open(r, current.parentFile!!, focus = current)
+        }
+    }
+
+    private inner class EntryAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        private var items: List<Entry> = emptyList()
+
+        fun submit(entries: List<Entry>) {
+            items = entries
+            @Suppress("NotifyDataSetChanged")
+            notifyDataSetChanged()
+            list.scrollToPosition(0)
+        }
+
+        override fun getItemCount() = items.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_entry, parent, false)
+            return object : RecyclerView.ViewHolder(v) {}
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val e = items[position]
+            val v = holder.itemView as TextView
+            v.text = e.label
+            v.setCompoundDrawablesRelativeWithIntrinsicBounds(e.icon, 0, 0, 0)
+            v.setOnClickListener { items.getOrNull(holder.bindingAdapterPosition)?.let(::onEntry) }
+        }
+    }
+}

@@ -1,0 +1,251 @@
+package cc.gaoxun.tvplayer
+
+import android.app.Activity
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.View
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.annotation.OptIn
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import java.io.File
+
+/** Plays a folder's videos (in order or shuffled, stops at the end) or its music (in order, looping, black screen). */
+@OptIn(UnstableApi::class)
+class PlayerActivity : Activity() {
+    companion object {
+        const val EXTRA_DIR = "dir"
+        const val EXTRA_MODE = "mode"
+        const val EXTRA_START = "start"
+        const val EXTRA_SHUFFLE = "shuffle"
+        const val MODE_VIDEO = "video"
+        const val MODE_MUSIC = "music"
+        private const val SEEK_MS = 10_000L
+        private const val OVERLAY_MS = 4_000L
+    }
+
+    private lateinit var player: ExoPlayer
+    private lateinit var overlay: View
+    private lateinit var name: TextView
+    private lateinit var info: TextView
+    private lateinit var progress: ProgressBar
+    private var music = false
+    private var files: List<File> = emptyList()
+    private var failuresInARow = 0
+    private var hideAt = 0L
+    private val main = Handler(Looper.getMainLooper())
+
+    private val tick = object : Runnable {
+        override fun run() {
+            if (overlay.visibility != View.VISIBLE) return
+            if (!player.isPlaying && player.playbackState != Player.STATE_BUFFERING) hideAt = Long.MAX_VALUE
+            if (System.currentTimeMillis() >= hideAt) {
+                overlay.visibility = View.GONE
+                return
+            }
+            updateOverlay()
+            main.postDelayed(this, 500)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_player)
+        overlay = findViewById(R.id.overlay)
+        name = findViewById(R.id.name)
+        info = findViewById(R.id.info)
+        progress = findViewById(R.id.progress)
+        hideSystemBars()
+
+        val dir = File(intent.getStringExtra(EXTRA_DIR) ?: "")
+        music = intent.getStringExtra(EXTRA_MODE) == MODE_MUSIC
+        val listing = Media.list(dir)
+        files = (if (music) listing?.songs else listing?.videos).orEmpty()
+        if (files.isEmpty()) {
+            Toast.makeText(this, R.string.nothing_to_play, Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        var start = intent.getIntExtra(EXTRA_START, 0).coerceIn(0, files.size - 1)
+        if (intent.getBooleanExtra(EXTRA_SHUFFLE, false)) {
+            files = files.shuffled()
+            start = 0
+        }
+
+        val renderers = DefaultRenderersFactory(this)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
+        val attributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(if (music) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+        player = ExoPlayer.Builder(this, renderers)
+            .setAudioAttributes(attributes, true)
+            .setSeekBackIncrementMs(SEEK_MS)
+            .setSeekForwardIncrementMs(SEEK_MS)
+            .build()
+
+        val video = findViewById<PlayerView>(R.id.video)
+        if (music) {
+            video.visibility = View.GONE
+            // Dims the panel where the TV allows it; elsewhere the screen is just black.
+            window.attributes = window.attributes.apply { screenBrightness = 0f }
+        } else {
+            video.player = player
+        }
+
+        player.setMediaItems(files.map { f ->
+            MediaItem.Builder()
+                .setUri(Uri.fromFile(f))
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(f.nameWithoutExtension).build())
+                .build()
+        }, start, 0L)
+        player.repeatMode = if (music) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) failuresInARow = 0
+                if (state == Player.STATE_ENDED && !music) finish()
+            }
+
+            // Music keeps the screen black: the overlay shows only when a key is pressed.
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) = refreshOverlay()
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) = refreshOverlay()
+
+            override fun onPlayerError(error: PlaybackException) {
+                val bad = files.getOrNull(player.currentMediaItemIndex)?.name ?: ""
+                failuresInARow++
+                if (failuresInARow >= files.size) {
+                    Toast.makeText(this@PlayerActivity, R.string.cant_play_any, Toast.LENGTH_LONG).show()
+                    finish()
+                    return
+                }
+                Toast.makeText(this@PlayerActivity, getString(R.string.cant_play, bad), Toast.LENGTH_SHORT).show()
+                if (player.hasNextMediaItem()) {
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                    player.play()
+                } else {
+                    finish()
+                }
+            }
+        })
+        player.prepare()
+        player.play()
+        showOverlay()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::player.isInitialized) player.play()
+    }
+
+    override fun onStop() {
+        if (::player.isInitialized) player.pause()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
+        if (::player.isInitialized) player.release()
+        super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!::player.isInitialized || event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK ->
+                if (player.isPlaying) player.pause() else play()
+            KeyEvent.KEYCODE_MEDIA_PLAY -> play()
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> player.pause()
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (music) previous() else player.seekBack()
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (music) next() else player.seekForward()
+            KeyEvent.KEYCODE_MEDIA_REWIND -> player.seekBack()
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> player.seekForward()
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP,
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> previous()
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN,
+            KeyEvent.KEYCODE_MEDIA_NEXT -> next()
+            KeyEvent.KEYCODE_MEDIA_STOP -> finish()
+            KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_MENU -> Unit
+            else -> return super.dispatchKeyEvent(event)
+        }
+        showOverlay()
+        return true
+    }
+
+    private fun play() {
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        player.play()
+    }
+
+    private fun previous() {
+        if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem() else player.seekTo(0L)
+    }
+
+    private fun next() {
+        if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+    }
+
+    private fun showOverlay() {
+        hideAt = System.currentTimeMillis() + OVERLAY_MS
+        overlay.visibility = View.VISIBLE
+        updateOverlay()
+        main.removeCallbacks(tick)
+        main.postDelayed(tick, 500)
+    }
+
+    private fun refreshOverlay() {
+        if (!music) showOverlay() else if (overlay.visibility == View.VISIBLE) updateOverlay()
+    }
+
+    private fun updateOverlay() {
+        val index = player.currentMediaItemIndex
+        name.text = files.getOrNull(index)?.nameWithoutExtension ?: ""
+        val count = getString(if (music) R.string.song_n else R.string.video_n, index + 1, files.size)
+        val duration = player.duration
+        val position = player.currentPosition
+        val time = if (duration > 0) "${clock(position)} / ${clock(duration)}" else clock(position)
+        val paused = !player.isPlaying && player.playbackState == Player.STATE_READY
+        info.text = getString(if (paused) R.string.info_paused else R.string.info, count, time)
+        progress.progress = if (duration > 0) (position * 1000 / duration).toInt() else 0
+    }
+
+    private fun clock(ms: Long): String {
+        val s = ms / 1000
+        val h = s / 3600
+        val m = s / 60 % 60
+        val sec = s % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+    }
+}
