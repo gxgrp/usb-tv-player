@@ -240,8 +240,11 @@ class MainActivity : ComponentActivity() {
 
     private fun showContinue(l: Listing) {
         val name = resumeName(l)
+        val wasShown = continueVideos.isVisible
         continueVideos.text = getString(R.string.continue_video, name?.substringBeforeLast('.'))
         continueVideos.visibility = if (name == null) View.GONE else View.VISIBLE
+        // Back from playing part way: Continue is what you'd press next.
+        if (name != null && !wasShown && playVideos.hasFocus()) continueVideos.requestFocus()
     }
 
     /** Shown only when folders inside hold videos too. */
@@ -290,6 +293,8 @@ class MainActivity : ComponentActivity() {
                 dialog.dismiss()
             }
             .show()
+            // The remote starts on the current choice, once the list has laid out.
+            .listView.let { list -> list.post { list.setSelection(now) } }
     }
 
     private fun showMessage(text: String?) {
