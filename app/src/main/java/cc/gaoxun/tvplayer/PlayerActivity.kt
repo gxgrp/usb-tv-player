@@ -40,6 +40,8 @@ class PlayerActivity : Activity() {
         const val MODE_MUSIC = "music"
         private const val SEEK_MS = 10_000L
         private const val OVERLAY_MS = 4_000L
+        private const val SAVE_MS = 15_000L
+        private const val RESTART_MS = 5_000L
     }
 
     private lateinit var player: ExoPlayer
@@ -54,6 +56,20 @@ class PlayerActivity : Activity() {
     private var finished = 0
     private var hideAt = 0L
     private val main = Handler(Looper.getMainLooper())
+    private lateinit var resume: Resume
+    private var dir = File("")
+    /** Videos in name order of one folder: "Continue" follows them. */
+    private var ordered = false
+    private var current = 0
+    /** Set when the count stop ends play, so the next video's saved place isn't overwritten with 0. */
+    private var keepPlace = false
+
+    private val saver = object : Runnable {
+        override fun run() {
+            remember()
+            main.postDelayed(this, SAVE_MS)
+        }
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -77,9 +93,11 @@ class PlayerActivity : Activity() {
         progress = findViewById(R.id.progress)
         hideSystemBars()
 
-        val dir = File(intent.getStringExtra(EXTRA_DIR) ?: "")
+        resume = Resume(this)
+        dir = File(intent.getStringExtra(EXTRA_DIR) ?: "")
         music = intent.getStringExtra(EXTRA_MODE) == MODE_MUSIC
         val all = !music && intent.getBooleanExtra(EXTRA_ALL, false)
+        ordered = !music && !all && !intent.getBooleanExtra(EXTRA_SHUFFLE, false)
         stopAfter = if (music) 0 else intent.getIntExtra(EXTRA_STOP_AFTER, 0)
         Thread {
             val found = when {
@@ -131,19 +149,27 @@ class PlayerActivity : Activity() {
                 .setUri(Uri.fromFile(f))
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(f.nameWithoutExtension).build())
                 .build()
-        }, start, 0L)
+        }, start, if (music) 0L else resume.position(files[start]))
+        current = start
+        if (ordered) resume.setNext(dir, files[start].name)
         player.repeatMode = if (music) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) failuresInARow = 0
-                if (state == Player.STATE_ENDED && !music) finish()
+                if (state == Player.STATE_ENDED && !music) {
+                    files.getOrNull(current)?.let(resume::clear)
+                    if (ordered) resume.setNext(dir, null)
+                    finish()
+                }
             }
 
             // Music keeps the screen black: the overlay shows only when a key is pressed.
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                if (!music) moveTo(player.currentMediaItemIndex, finishedLast = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                 // Only videos played to the end count toward the stop; skipped ones don't.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && stopAfter > 0 && ++finished >= stopAfter) {
                     player.pause()
+                    keepPlace = true
                     Toast.makeText(this@PlayerActivity, getString(R.string.stopped_after, finished), Toast.LENGTH_LONG).show()
                     finish()
                     return
@@ -179,11 +205,35 @@ class PlayerActivity : Activity() {
     override fun onStart() {
         super.onStart()
         if (::player.isInitialized) player.play()
+        if (!music) main.postDelayed(saver, SAVE_MS)
     }
 
     override fun onStop() {
-        if (::player.isInitialized) player.pause()
+        main.removeCallbacks(saver)
+        if (::player.isInitialized) {
+            player.pause()
+            remember()
+        }
         super.onStop()
+    }
+
+    /** Saves where the current video is, so it starts there next time. */
+    private fun remember() {
+        if (music || keepPlace || !::player.isInitialized || player.playbackState == Player.STATE_IDLE) return
+        val f = files.getOrNull(current) ?: return
+        resume.save(f, player.currentPosition, player.duration)
+    }
+
+    /** The player moved to video [index]: forget the last one if it played to the end, and start this one where it stopped. */
+    private fun moveTo(index: Int, finishedLast: Boolean) {
+        if (index == current) return
+        if (finishedLast) files.getOrNull(current)?.let(resume::clear)
+        current = index
+        keepPlace = false
+        val f = files.getOrNull(index) ?: return
+        if (ordered) resume.setNext(dir, f.name)
+        val at = resume.position(f)
+        if (at > 0) player.seekTo(at)
     }
 
     override fun onDestroy() {
@@ -235,10 +285,17 @@ class PlayerActivity : Activity() {
     }
 
     private fun previous() {
-        if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem() else player.seekTo(0L)
+        remember()
+        // On a video past its first seconds, the first press goes back to its start.
+        when {
+            !music && player.currentPosition > RESTART_MS -> player.seekTo(0L)
+            player.hasPreviousMediaItem() -> player.seekToPreviousMediaItem()
+            else -> player.seekTo(0L)
+        }
     }
 
     private fun next() {
+        remember()
         if (player.hasNextMediaItem()) player.seekToNextMediaItem()
     }
 

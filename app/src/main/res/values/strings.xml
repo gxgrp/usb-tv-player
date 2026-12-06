@@ -8,6 +8,7 @@
     <string name="cant_read">Can\'t open this folder.</string>
     <string name="need_access">USB Player needs access to your files to play them.</string>
     <string name="allow">Allow access</string>
+    <string name="continue_video">Continue: %s</string>
     <string name="play_videos">Play videos (%d)</string>
     <string name="shuffle_videos">Shuffle videos</string>
     <string name="shuffle_all">Shuffle all folders (%d)</string>

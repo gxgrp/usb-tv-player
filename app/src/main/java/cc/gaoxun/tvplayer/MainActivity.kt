@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var title: TextView
     private lateinit var actions: View
+    private lateinit var continueVideos: Button
     private lateinit var playVideos: Button
     private lateinit var shuffleVideos: Button
     private lateinit var shuffleAll: Button
@@ -41,6 +42,7 @@ class MainActivity : ComponentActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("state", MODE_PRIVATE) }
+    private val resume by lazy { Resume(this) }
 
     /** The drive being browsed and the folder in it; both null on the drive list. */
     private var root: File? = null
@@ -61,6 +63,7 @@ class MainActivity : ComponentActivity() {
         setContentView(R.layout.activity_main)
         title = findViewById(R.id.title)
         actions = findViewById(R.id.actions)
+        continueVideos = findViewById(R.id.continue_videos)
         playVideos = findViewById(R.id.play_videos)
         shuffleVideos = findViewById(R.id.shuffle_videos)
         shuffleAll = findViewById(R.id.shuffle_all)
@@ -72,6 +75,10 @@ class MainActivity : ComponentActivity() {
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
 
+        continueVideos.setOnClickListener {
+            val l = listing ?: return@setOnClickListener
+            play(PlayerActivity.MODE_VIDEO, l.videos.indexOfFirst { it.name == resumeName(l) }, shuffle = false)
+        }
         playVideos.setOnClickListener { play(PlayerActivity.MODE_VIDEO, 0, shuffle = false) }
         shuffleVideos.setOnClickListener { play(PlayerActivity.MODE_VIDEO, 0, shuffle = true) }
         shuffleAll.setOnClickListener { play(PlayerActivity.MODE_VIDEO, 0, shuffle = true, all = true) }
@@ -110,6 +117,8 @@ class MainActivity : ComponentActivity() {
         // A drive may have been removed while a video played.
         val current = dir
         if (current != null && !current.exists()) showDrives(autoOpen = false)
+        // Back from playing: where to continue may have moved.
+        else listing?.let { showContinue(it) }
     }
 
     private fun permissions(): Array<String> =
@@ -202,6 +211,7 @@ class MainActivity : ComponentActivity() {
                 playVideos.text = getString(R.string.play_videos, l.videos.size)
                 playMusic.text = getString(R.string.play_music, l.songs.size)
                 playVideos.visibility = if (l.videos.isNotEmpty()) View.VISIBLE else View.GONE
+                showContinue(l)
                 shuffleVideos.visibility = if (l.videos.size > 1) View.VISIBLE else View.GONE
                 shuffleAll.visibility = View.GONE
                 stopAfter.visibility = playVideos.visibility
@@ -215,11 +225,26 @@ class MainActivity : ComponentActivity() {
                         list.post { list.findViewHolderForAdapterPosition(at)?.itemView?.requestFocus() }
                     }
                     actions.isVisible ->
-                        listOf(playVideos, playMusic).first { it.isVisible }.requestFocus()
+                        listOf(continueVideos, playVideos, playMusic).first { it.isVisible }.requestFocus()
                     else -> list.post { list.getChildAt(0)?.requestFocus() }
                 }
             }
         }
+    }
+
+    /** The video "Continue" starts from: where ordered play last stopped, unless that's the very start. */
+    private fun resumeName(l: Listing): String? {
+        val d = dir ?: return null
+        val name = resume.next(d) ?: return null
+        val at = l.videos.indexOfFirst { it.name == name }
+        if (at < 0 || (at == 0 && resume.position(l.videos[0]) == 0L)) return null
+        return name
+    }
+
+    private fun showContinue(l: Listing) {
+        val name = resumeName(l)
+        continueVideos.text = getString(R.string.continue_video, name?.substringBeforeLast('.'))
+        continueVideos.visibility = if (name == null) View.GONE else View.VISIBLE
     }
 
     /** Shown only when folders inside hold videos too. */

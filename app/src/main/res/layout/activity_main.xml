@@ -34,6 +34,13 @@
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
 
+                <Button
+                    android:id="@+id/continue_videos"
+                    style="@style/ActionButton"
+                    android:ellipsize="end"
+                    android:maxWidth="560dp"
+                    android:singleLine="true"
+                    android:visibility="gone" />
                 <Button android:id="@+id/play_videos" style="@style/ActionButton" />
                 <Button android:id="@+id/shuffle_videos" style="@style/ActionButton" android:text="@string/shuffle_videos" />
                 <Button android:id="@+id/shuffle_all" style="@style/ActionButton" android:visibility="gone" />
