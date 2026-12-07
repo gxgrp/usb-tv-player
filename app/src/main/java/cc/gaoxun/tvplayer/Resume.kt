@@ -3,7 +3,7 @@ package cc.gaoxun.tvplayer
 import android.content.Context
 import java.io.File
 
-/** Where each video stopped, and the video a folder's ordered play continues from. */
+/** Where each video stopped, and the video and song a folder's in-order play continues from. */
 class Resume(context: Context) {
     private val prefs = context.getSharedPreferences("resume", Context.MODE_PRIVATE)
 
@@ -22,4 +22,9 @@ class Resume(context: Context) {
 
     fun setNext(dir: File, name: String?) =
         prefs.edit().apply { if (name == null) remove("next:" + dir.path) else putString("next:" + dir.path, name) }.apply()
+
+    /** The song file name in [dir] that "Play music" starts from, if any. */
+    fun song(dir: File): String? = prefs.getString("song:" + dir.path, null)
+
+    fun setSong(dir: File, name: String) = prefs.edit().putString("song:" + dir.path, name).apply()
 }

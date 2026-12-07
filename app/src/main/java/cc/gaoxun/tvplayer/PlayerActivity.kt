@@ -29,7 +29,7 @@ import androidx.media3.ui.PlayerView
 import java.io.File
 import java.util.Date
 
-/** Plays a folder's videos (in order, going on to the next folder; or shuffled, optionally with its subfolders) or its music (in order, looping, black screen). */
+/** Plays a folder's videos (in order, going on to the next folder; or shuffled, optionally with its subfolders) or its music (in order or shuffled, looping, black screen). */
 @OptIn(UnstableApi::class)
 class PlayerActivity : Activity() {
     companion object {
@@ -78,6 +78,7 @@ class PlayerActivity : Activity() {
     private var root = File("")
     /** Videos in name order of one folder: "Continue" follows them, and the next folder follows the last one. */
     private var ordered = false
+    private var shuffled = false
     /** The next folder, offered with a countdown once the last video has ended. */
     private var upNext: UpNext? = null
     private var upNextAt = 0L
@@ -122,7 +123,8 @@ class PlayerActivity : Activity() {
         root = File(intent.getStringExtra(EXTRA_ROOT) ?: "")
         music = intent.getStringExtra(EXTRA_MODE) == MODE_MUSIC
         val all = !music && intent.getBooleanExtra(EXTRA_ALL, false)
-        ordered = !music && !all && !intent.getBooleanExtra(EXTRA_SHUFFLE, false)
+        shuffled = intent.getBooleanExtra(EXTRA_SHUFFLE, false)
+        ordered = !music && !all && !shuffled
         stopAfter = if (music) 0 else intent.getIntExtra(EXTRA_STOP_AFTER, 0)
         stopMinutes = if (music) 0 else intent.getIntExtra(EXTRA_STOP_MINUTES, 0)
         if (stopMinutes > 0) {
@@ -149,7 +151,7 @@ class PlayerActivity : Activity() {
             return
         }
         var start = intent.getIntExtra(EXTRA_START, 0).coerceIn(0, files.size - 1)
-        if (intent.getBooleanExtra(EXTRA_SHUFFLE, false)) {
+        if (shuffled) {
             files = files.shuffled()
             start = 0
         }
@@ -179,6 +181,7 @@ class PlayerActivity : Activity() {
         player.setMediaItems(items(files), start, if (music) 0L else resume.position(files[start]))
         current = start
         if (ordered) resume.setNext(dir, files[start].name)
+        if (music && !shuffled) resume.setSong(dir, files[start].name)
         player.repeatMode = if (music) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
@@ -189,6 +192,7 @@ class PlayerActivity : Activity() {
             // Music keeps the screen black: the overlay shows only when a key is pressed.
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 if (!music) moveTo(player.currentMediaItemIndex, finishedLast = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+                else if (!shuffled) files.getOrNull(player.currentMediaItemIndex)?.let { resume.setSong(dir, it.name) }
                 // Only videos played to the end count toward the stop; skipped ones don't.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && stopAfter > 0 && ++finished >= stopAfter) {
                     player.pause()

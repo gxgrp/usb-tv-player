@@ -13,6 +13,8 @@
     <string name="shuffle_videos">Shuffle videos</string>
     <string name="shuffle_all">Shuffle all folders (%d)</string>
     <string name="play_music">Play music (%d)</string>
+    <string name="play_music_from">Play music from %s</string>
+    <string name="shuffle_music">Shuffle music</string>
     <plurals name="stop_after_videos">
         <item quantity="one">Stop after %d video</item>
         <item quantity="other">Stop after %d videos</item>

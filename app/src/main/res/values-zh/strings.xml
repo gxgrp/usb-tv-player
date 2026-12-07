@@ -13,6 +13,8 @@
     <string name="shuffle_videos">随机播放视频</string>
     <string name="shuffle_all">随机播放所有文件夹（%d）</string>
     <string name="play_music">播放音乐（%d）</string>
+    <string name="play_music_from">从 %s 播放音乐</string>
+    <string name="shuffle_music">随机播放音乐</string>
     <plurals name="stop_after_videos">
         <item quantity="other">播放 %d 个视频后停止</item>
     </plurals>

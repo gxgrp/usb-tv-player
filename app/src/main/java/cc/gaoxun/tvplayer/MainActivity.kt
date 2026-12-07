@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var shuffleAll: Button
     private lateinit var stopAfter: Button
     private lateinit var playMusic: Button
+    private lateinit var shuffleMusic: Button
     private lateinit var message: TextView
     private lateinit var allow: Button
     private lateinit var list: RecyclerView
@@ -81,6 +82,7 @@ class MainActivity : ComponentActivity() {
         shuffleAll = findViewById(R.id.shuffle_all)
         stopAfter = findViewById(R.id.stop_after)
         playMusic = findViewById(R.id.play_music)
+        shuffleMusic = findViewById(R.id.shuffle_music)
         message = findViewById(R.id.message)
         allow = findViewById(R.id.allow)
         list = findViewById(R.id.list)
@@ -96,7 +98,8 @@ class MainActivity : ComponentActivity() {
         shuffleAll.setOnClickListener { play(PlayerActivity.MODE_VIDEO, 0, shuffle = true, all = true) }
         stopAfter.setOnClickListener { chooseStop() }
         showStopAfter()
-        playMusic.setOnClickListener { play(PlayerActivity.MODE_MUSIC, 0, shuffle = false) }
+        playMusic.setOnClickListener { play(PlayerActivity.MODE_MUSIC, listing?.let(::songIndex) ?: 0, shuffle = false) }
+        shuffleMusic.setOnClickListener { play(PlayerActivity.MODE_MUSIC, 0, shuffle = true) }
         allow.setOnClickListener { askAccess() }
         onBackPressedDispatcher.addCallback(this) { goBack() }
 
@@ -126,7 +129,10 @@ class MainActivity : ComponentActivity() {
         val current = dir
         if (current != null && !current.exists()) showDrives(autoOpen = false)
         // Back from playing: where to continue may have moved.
-        else listing?.let { showContinue(it) }
+        else listing?.let {
+            showContinue(it)
+            showMusic(it)
+        }
     }
 
     private fun permissions(): Array<String> =
@@ -217,13 +223,14 @@ class MainActivity : ComponentActivity() {
                 showMessage(if (entries.isEmpty()) getString(R.string.empty_folder) else null)
 
                 playVideos.text = getString(R.string.play_videos, l.videos.size)
-                playMusic.text = getString(R.string.play_music, l.songs.size)
+                showMusic(l)
                 playVideos.visibility = if (l.videos.isNotEmpty()) View.VISIBLE else View.GONE
                 showContinue(l)
                 shuffleVideos.visibility = if (l.videos.size > 1) View.VISIBLE else View.GONE
                 shuffleAll.visibility = View.GONE
                 stopAfter.visibility = playVideos.visibility
                 playMusic.visibility = if (l.songs.isNotEmpty()) View.VISIBLE else View.GONE
+                shuffleMusic.visibility = if (l.songs.size > 1) View.VISIBLE else View.GONE
                 actions.visibility = if (l.videos.isEmpty() && l.songs.isEmpty()) View.GONE else View.VISIBLE
 
                 val at = focus?.let { f -> entries.indexOfFirst { it.file == f } } ?: -1
@@ -256,6 +263,18 @@ class MainActivity : ComponentActivity() {
         continueVideos.visibility = if (name == null) View.GONE else View.VISIBLE
         // Back from playing part way: Continue is what you'd press next.
         if (name != null && !wasShown && playVideos.hasFocus()) continueVideos.requestFocus()
+    }
+
+    /** The song "Play music" starts from: where in-order music last played, else the first. */
+    private fun songIndex(l: Listing): Int {
+        val name = dir?.let(resume::song) ?: return 0
+        return l.songs.indexOfFirst { it.name == name }.coerceAtLeast(0)
+    }
+
+    private fun showMusic(l: Listing) {
+        val at = songIndex(l)
+        playMusic.text = if (at > 0) getString(R.string.play_music_from, l.songs[at].nameWithoutExtension)
+            else getString(R.string.play_music, l.songs.size)
     }
 
     /** Shown only when folders inside hold videos too. */
