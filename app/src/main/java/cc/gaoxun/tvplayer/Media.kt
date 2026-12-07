@@ -44,6 +44,15 @@ object Media {
         return if (out.size > limit) out.subList(0, limit) else out
     }
 
+    /** The first folder after [dir] beside it, in name order, that holds videos; never outside the drive at [root]. */
+    fun nextVideoFolder(root: File, dir: File): Pair<File, List<File>>? {
+        if (root.path.isEmpty() || !dir.path.startsWith(root.path + File.separator)) return null
+        val siblings = dir.parentFile?.let(::list)?.folders ?: return null
+        return siblings.asSequence()
+            .filter { byName.compare(it, dir) > 0 }
+            .firstNotNullOfOrNull { f -> list(f)?.videos?.takeIf { it.isNotEmpty() }?.let { f to it } }
+    }
+
     val byName: Comparator<File> = Comparator { a, b -> naturalCompare(a.name, b.name) }
 
     /** Compares names so "2" sorts before "10"; letters ignore case. */

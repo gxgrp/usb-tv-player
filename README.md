@@ -7,7 +7,7 @@ Plays videos and music from a USB drive on a 64-bit Android TV or TV box, with t
 1. Plug in the USB drive and open **USB Player**. With one drive, it opens straight away; it also reopens the last folder you played from.
 2. Go to a folder. At the top:
    - **Continue**: carries on with the video where playing in order stopped last time, at the place it stopped. Shown after you've left a folder's videos part way.
-   - **Play videos**: every video in the folder, in name order (2 before 10). Goes back to the folder after the last one.
+   - **Play videos**: every video in the folder, in name order (2 before 10). After the last one, the next folder beside it that has videos (`Season 2` after `Season 1`) starts in 10 seconds, where its own Continue would; press OK to start it now, or Back to stop. With no such folder, goes back to the folder.
    - **Shuffle videos**: the same videos in random order.
    - **Shuffle all folders**: the videos in this folder and every folder inside it, in random order. Shown when folders inside have videos.
    - **Stop after 5 videos**: playing videos stops after that many have played to the end (skipped ones don't count). Press OK to choose 1 to 10 videos, 15 min to 2 hours, or Don't stop. A time counts from when you start, paused or not, and stops even part way through a video, which then continues there next time. Music isn't affected.
@@ -23,7 +23,7 @@ Remote keys while playing:
 | OK | Pause / play | Pause / play |
 | Left / Right | Back / forward 10 s | Previous / next song |
 | Up, Channel +, ⏮ | Start of the video; again for the previous video | Previous song |
-| Down, Channel -, ⏭ | Next video | Next song |
+| Down, Channel -, ⏭ | Next video; on the last one in name order, the next folder | Next song |
 | Back | Back to the folder | Back to the folder |
 
 The app shows Chinese (U盘播放器) when the TV is set to Chinese, English otherwise.

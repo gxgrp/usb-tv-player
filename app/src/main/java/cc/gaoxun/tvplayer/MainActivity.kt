@@ -18,6 +18,7 @@ import android.widget.Button
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -50,6 +51,16 @@ class MainActivity : ComponentActivity() {
     private var dir: File? = null
     private var listing: Listing? = null
     private var loadId = 0
+
+    private val startPlayer = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        // Playing went on into the next folder: show that one, where Continue now points.
+        val moved = result.data?.getStringExtra(PlayerActivity.EXTRA_DIR)?.let(::File) ?: return@registerForActivityResult
+        val r = root ?: return@registerForActivityResult
+        if (moved != dir && moved.isDirectory) {
+            prefs.edit().putString("dir", moved.path).apply()
+            open(r, moved)
+        }
+    }
 
     private val mediaReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -315,9 +326,10 @@ class MainActivity : ComponentActivity() {
     private fun play(mode: String, start: Int, shuffle: Boolean, all: Boolean = false) {
         val folder = dir ?: return
         prefs.edit().putString("dir", folder.path).putString("root", root?.path).apply()
-        startActivity(
+        startPlayer.launch(
             Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_DIR, folder.path)
+                .putExtra(PlayerActivity.EXTRA_ROOT, root?.path)
                 .putExtra(PlayerActivity.EXTRA_MODE, mode)
                 .putExtra(PlayerActivity.EXTRA_START, start.coerceAtLeast(0))
                 .putExtra(PlayerActivity.EXTRA_SHUFFLE, shuffle)

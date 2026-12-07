@@ -1,6 +1,7 @@
 package cc.gaoxun.tvplayer
 
 import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -28,11 +29,12 @@ import androidx.media3.ui.PlayerView
 import java.io.File
 import java.util.Date
 
-/** Plays a folder's videos (in order or shuffled, optionally with its subfolders; stops at the end) or its music (in order, looping, black screen). */
+/** Plays a folder's videos (in order, going on to the next folder; or shuffled, optionally with its subfolders) or its music (in order, looping, black screen). */
 @OptIn(UnstableApi::class)
 class PlayerActivity : Activity() {
     companion object {
         const val EXTRA_DIR = "dir"
+        const val EXTRA_ROOT = "root"
         const val EXTRA_MODE = "mode"
         const val EXTRA_START = "start"
         const val EXTRA_SHUFFLE = "shuffle"
@@ -45,7 +47,11 @@ class PlayerActivity : Activity() {
         private const val OVERLAY_MS = 4_000L
         private const val SAVE_MS = 15_000L
         private const val RESTART_MS = 5_000L
+        private const val UP_NEXT_MS = 10_000L
     }
+
+    /** Videos of the folder that in-order play goes on to, from [start]. */
+    private class UpNext(val dir: File, val videos: List<File>, val start: Int)
 
     private lateinit var player: ExoPlayer
     private lateinit var overlay: View
@@ -69,8 +75,15 @@ class PlayerActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var resume: Resume
     private var dir = File("")
-    /** Videos in name order of one folder: "Continue" follows them. */
+    private var root = File("")
+    /** Videos in name order of one folder: "Continue" follows them, and the next folder follows the last one. */
     private var ordered = false
+    /** The next folder, offered with a countdown once the last video has ended. */
+    private var upNext: UpNext? = null
+    private var upNextAt = 0L
+    private val goNext = Runnable { upNext?.let(::switchTo) }
+    private var lookingForNext = false
+    private var visible = false
     private var current = 0
     /** Set when the count stop ends play, so the next video's saved place isn't overwritten with 0. */
     private var keepPlace = false
@@ -106,6 +119,7 @@ class PlayerActivity : Activity() {
 
         resume = Resume(this)
         dir = File(intent.getStringExtra(EXTRA_DIR) ?: "")
+        root = File(intent.getStringExtra(EXTRA_ROOT) ?: "")
         music = intent.getStringExtra(EXTRA_MODE) == MODE_MUSIC
         val all = !music && intent.getBooleanExtra(EXTRA_ALL, false)
         ordered = !music && !all && !intent.getBooleanExtra(EXTRA_SHUFFLE, false)
@@ -162,23 +176,14 @@ class PlayerActivity : Activity() {
             video.player = player
         }
 
-        player.setMediaItems(files.map { f ->
-            MediaItem.Builder()
-                .setUri(Uri.fromFile(f))
-                .setMediaMetadata(MediaMetadata.Builder().setTitle(f.nameWithoutExtension).build())
-                .build()
-        }, start, if (music) 0L else resume.position(files[start]))
+        player.setMediaItems(items(files), start, if (music) 0L else resume.position(files[start]))
         current = start
         if (ordered) resume.setNext(dir, files[start].name)
         player.repeatMode = if (music) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) failuresInARow = 0
-                if (state == Player.STATE_ENDED && !music) {
-                    files.getOrNull(current)?.let(resume::clear)
-                    if (ordered) resume.setNext(dir, null)
-                    finish()
-                }
+                if (state == Player.STATE_ENDED && !music) ended()
             }
 
             // Music keeps the screen black: the overlay shows only when a key is pressed.
@@ -188,8 +193,7 @@ class PlayerActivity : Activity() {
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && stopAfter > 0 && ++finished >= stopAfter) {
                     player.pause()
                     keepPlace = true
-                    Toast.makeText(this@PlayerActivity, resources.getQuantityString(R.plurals.stopped_after, finished, finished), Toast.LENGTH_LONG).show()
-                    finish()
+                    stoppedAfterCount()
                     return
                 }
                 refreshOverlay()
@@ -220,14 +224,89 @@ class PlayerActivity : Activity() {
         showOverlay()
     }
 
+    private fun items(files: List<File>) = files.map { f ->
+        MediaItem.Builder()
+            .setUri(Uri.fromFile(f))
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(f.nameWithoutExtension).build())
+            .build()
+    }
+
+    private fun stoppedAfterCount() {
+        Toast.makeText(this, resources.getQuantityString(R.plurals.stopped_after, finished, finished), Toast.LENGTH_LONG).show()
+        finish()
+    }
+
+    /** The last video played to the end: in order, the next folder follows; otherwise back to the folder. */
+    private fun ended() {
+        files.getOrNull(current)?.let(resume::clear)
+        if (!ordered) {
+            finish()
+            return
+        }
+        resume.setNext(dir, null)
+        if (stopAfter > 0 && ++finished >= stopAfter) {
+            stoppedAfterCount()
+            return
+        }
+        findNextFolder { next ->
+            if (next == null || !visible) {
+                finish()
+                return@findNextFolder
+            }
+            upNext = next
+            upNextAt = System.currentTimeMillis() + UP_NEXT_MS
+            main.postDelayed(goNext, UP_NEXT_MS)
+            showOverlay()
+        }
+    }
+
+    /** Looks off the main thread, since a folder on a slow drive can take a moment to list. */
+    private fun findNextFolder(then: (UpNext?) -> Unit) {
+        if (lookingForNext) return
+        lookingForNext = true
+        val from = dir
+        Thread {
+            val found = Media.nextVideoFolder(root, from)?.let { (d, videos) ->
+                // Where that folder's in-order play stopped, if it was started before.
+                val at = resume.next(d)?.let { name -> videos.indexOfFirst { it.name == name } } ?: -1
+                UpNext(d, videos, at.coerceAtLeast(0))
+            }
+            main.post {
+                lookingForNext = false
+                if (!isFinishing && !isDestroyed) then(found)
+            }
+        }.start()
+    }
+
+    private fun switchTo(next: UpNext) {
+        main.removeCallbacks(goNext)
+        upNext = null
+        dir = next.dir
+        files = next.videos
+        current = next.start
+        failuresInARow = 0
+        keepPlace = false
+        resume.setNext(dir, files[current].name)
+        // The folder list opens on this folder when playing ends.
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_DIR, dir.path))
+        player.setMediaItems(items(files), current, resume.position(files[current]))
+        player.prepare()
+        player.play()
+        showOverlay()
+    }
+
     override fun onStart() {
         super.onStart()
+        visible = true
         if (::player.isInitialized) player.play()
         if (!music) main.postDelayed(saver, SAVE_MS)
     }
 
     override fun onStop() {
+        visible = false
         main.removeCallbacks(saver)
+        // Left during the countdown: don't start the next folder unseen.
+        if (upNext != null) finish()
         if (::player.isInitialized) {
             player.pause()
             remember()
@@ -275,6 +354,17 @@ class PlayerActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (!::player.isInitialized || event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        upNext?.let { next ->
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY,
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN,
+                KeyEvent.KEYCODE_MEDIA_NEXT -> switchTo(next)
+                KeyEvent.KEYCODE_MEDIA_STOP -> finish()
+                else -> return super.dispatchKeyEvent(event)
+            }
+            return true
+        }
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK ->
@@ -314,7 +404,10 @@ class PlayerActivity : Activity() {
 
     private fun next() {
         remember()
-        if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+        when {
+            player.hasNextMediaItem() -> player.seekToNextMediaItem()
+            ordered -> findNextFolder { found -> found?.let(::switchTo) }
+        }
     }
 
     private fun showOverlay() {
@@ -330,6 +423,13 @@ class PlayerActivity : Activity() {
     }
 
     private fun updateOverlay() {
+        upNext?.let { next ->
+            val left = (upNextAt - System.currentTimeMillis()).coerceIn(0L, UP_NEXT_MS)
+            name.text = getString(R.string.up_next, next.dir.name, next.videos[next.start].nameWithoutExtension)
+            info.text = getString(R.string.up_next_info, (left + 999) / 1000)
+            progress.progress = ((UP_NEXT_MS - left) * 1000 / UP_NEXT_MS).toInt()
+            return
+        }
         val index = player.currentMediaItemIndex
         name.text = files.getOrNull(index)?.nameWithoutExtension ?: ""
         val count = when {
