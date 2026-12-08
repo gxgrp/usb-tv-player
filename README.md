@@ -11,6 +11,7 @@ Plays videos and music from a USB drive on a 64-bit Android TV or TV box, with t
    - **Shuffle videos**: the same videos in random order.
    - **Shuffle all folders**: the videos in this folder and every folder inside it, in random order. Shown when folders inside have videos.
    - **Stop after 5 videos**: playing videos stops after that many have played to the end (skipped ones don't count). Press OK to choose 1 to 10 videos, 15 min to 2 hours, or Don't stop. A time counts from when you start, paused or not, and stops even part way through a video, which then continues there next time. Music isn't affected.
+   - **Screen on**: press OK to switch to **Screen off**, and videos then play with the screen black, sound only, like music. Kept until you switch it back.
    - **Play music**: every song in the folder, in name order, starting over after the last one. The screen stays black. Starts with the song you were on last time, from its beginning; the button then names it.
    - **Shuffle music**: the same songs in random order.
 3. Or pick a file to start from it.
@@ -25,11 +26,12 @@ Remote keys while playing:
 | Left / Right | Back / forward 10 s | Previous / next song |
 | Up, Channel +, ⏮ | Start of the video; again for the previous video | Previous song |
 | Down, Channel -, ⏭ | Next video; on the last one in name order, the next folder | Next song |
+| Menu | Screen off / on (changes the folder's Screen button too) | |
 | Back | Back to the folder | Back to the folder |
 
 The app shows Chinese (U盘播放器) when the TV is set to Chinese, English otherwise.
 
-Any key shows the name and time for a few seconds; on music the screen goes black again after that.
+Any key shows the name and time for a few seconds; on music and with the screen off, the screen goes black again after that.
 
 Plays MP4, MKV, WebM, MOV, AVI, TS, FLV, MPG videos and MP3, FLAC, M4A/AAC, OGG/Opus, WAV music. AC3, E-AC3, DTS and TrueHD sound is decoded in software when the TV can't.
 

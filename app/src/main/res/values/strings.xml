@@ -34,6 +34,8 @@
         <item quantity="other">Stopped after %d videos</item>
     </plurals>
     <string name="stopped_after_min">Stopped after %d min</string>
+    <string name="screen_on">Screen on</string>
+    <string name="screen_off">Screen off</string>
     <string name="up_next">Next: %1$s · %2$s</string>
     <string name="up_next_info">Plays in %d s · OK to play now · Back to stop</string>
     <string name="nothing_to_play">Nothing to play in this folder.</string>

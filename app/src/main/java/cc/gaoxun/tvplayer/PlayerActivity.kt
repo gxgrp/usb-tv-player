@@ -9,6 +9,7 @@ import android.os.Looper
 import android.text.format.DateFormat
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowManager
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -29,7 +30,7 @@ import androidx.media3.ui.PlayerView
 import java.io.File
 import java.util.Date
 
-/** Plays a folder's videos (in order, going on to the next folder; or shuffled, optionally with its subfolders) or its music (in order or shuffled, looping, black screen). */
+/** Plays a folder's videos (in order, going on to the next folder; or shuffled, optionally with its subfolders; screen on or off) or its music (in order or shuffled, looping, black screen). */
 @OptIn(UnstableApi::class)
 class PlayerActivity : Activity() {
     companion object {
@@ -41,6 +42,7 @@ class PlayerActivity : Activity() {
         const val EXTRA_ALL = "all"
         const val EXTRA_STOP_AFTER = "stopAfter"
         const val EXTRA_STOP_MINUTES = "stopMinutes"
+        const val EXTRA_SCREEN_OFF = "screenOff"
         const val MODE_VIDEO = "video"
         const val MODE_MUSIC = "music"
         private const val SEEK_MS = 10_000L
@@ -54,11 +56,14 @@ class PlayerActivity : Activity() {
     private class UpNext(val dir: File, val videos: List<File>, val start: Int)
 
     private lateinit var player: ExoPlayer
+    private lateinit var video: PlayerView
     private lateinit var overlay: View
     private lateinit var name: TextView
     private lateinit var info: TextView
     private lateinit var progress: ProgressBar
     private var music = false
+    /** Videos play with a black screen, sound only, as music does. */
+    private var screenOff = false
     private var files: List<File> = emptyList()
     private var failuresInARow = 0
     private var stopAfter = 0
@@ -127,6 +132,7 @@ class PlayerActivity : Activity() {
         ordered = !music && !all && !shuffled
         stopAfter = if (music) 0 else intent.getIntExtra(EXTRA_STOP_AFTER, 0)
         stopMinutes = if (music) 0 else intent.getIntExtra(EXTRA_STOP_MINUTES, 0)
+        screenOff = !music && intent.getBooleanExtra(EXTRA_SCREEN_OFF, false)
         if (stopMinutes > 0) {
             // Counted from the start, paused or not, like a bedtime timer.
             val ms = stopMinutes * 60_000L
@@ -169,14 +175,9 @@ class PlayerActivity : Activity() {
             .setSeekForwardIncrementMs(SEEK_MS)
             .build()
 
-        val video = findViewById<PlayerView>(R.id.video)
-        if (music) {
-            video.visibility = View.GONE
-            // Dims the panel where the TV allows it; elsewhere the screen is just black.
-            window.attributes = window.attributes.apply { screenBrightness = 0f }
-        } else {
-            video.player = player
-        }
+        video = findViewById(R.id.video)
+        if (!music) video.player = player
+        showScreen()
 
         player.setMediaItems(items(files), start, if (music) 0L else resume.position(files[start]))
         current = start
@@ -189,7 +190,7 @@ class PlayerActivity : Activity() {
                 if (state == Player.STATE_ENDED && !music) ended()
             }
 
-            // Music keeps the screen black: the overlay shows only when a key is pressed.
+            // Music and screen-off videos keep the screen black: the overlay shows only when a key is pressed.
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 if (!music) moveTo(player.currentMediaItemIndex, finishedLast = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                 else if (!shuffled) files.getOrNull(player.currentMediaItemIndex)?.let { resume.setSong(dir, it.name) }
@@ -233,6 +234,26 @@ class PlayerActivity : Activity() {
             .setUri(Uri.fromFile(f))
             .setMediaMetadata(MediaMetadata.Builder().setTitle(f.nameWithoutExtension).build())
             .build()
+    }
+
+    /** Black for music and screen-off videos, whose pictures then aren't decoded at all. */
+    private fun showScreen() {
+        val dark = music || screenOff
+        video.visibility = if (dark) View.GONE else View.VISIBLE
+        // Dims the panel where the TV allows it; elsewhere the screen is just black.
+        window.attributes = window.attributes.apply {
+            screenBrightness = if (dark) 0f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        if (!music) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, screenOff)
+            .build()
+    }
+
+    /** Menu while a video plays: the picture off or back on, kept for the next time as the folder's Screen button. */
+    private fun toggleScreen() {
+        screenOff = !screenOff
+        getSharedPreferences("state", MODE_PRIVATE).edit().putBoolean("screenOff", screenOff).apply()
+        showScreen()
     }
 
     private fun stoppedAfterCount() {
@@ -384,7 +405,8 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN,
             KeyEvent.KEYCODE_MEDIA_NEXT -> next()
             KeyEvent.KEYCODE_MEDIA_STOP -> finish()
-            KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_MENU -> Unit
+            KeyEvent.KEYCODE_MENU -> if (!music) toggleScreen()
+            KeyEvent.KEYCODE_INFO -> Unit
             else -> return super.dispatchKeyEvent(event)
         }
         showOverlay()
@@ -423,7 +445,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun refreshOverlay() {
-        if (!music) showOverlay() else if (overlay.visibility == View.VISIBLE) updateOverlay()
+        if (!music && !screenOff) showOverlay() else if (overlay.visibility == View.VISIBLE) updateOverlay()
     }
 
     private fun updateOverlay() {

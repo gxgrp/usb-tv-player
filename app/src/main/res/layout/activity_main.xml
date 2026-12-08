@@ -45,6 +45,7 @@
                 <Button android:id="@+id/shuffle_videos" style="@style/ActionButton" android:text="@string/shuffle_videos" />
                 <Button android:id="@+id/shuffle_all" style="@style/ActionButton" android:visibility="gone" />
                 <Button android:id="@+id/stop_after" style="@style/ActionButton" />
+                <Button android:id="@+id/screen" style="@style/ActionButton" />
                 <Button
                     android:id="@+id/play_music"
                     style="@style/ActionButton"

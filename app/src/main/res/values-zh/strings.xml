@@ -31,6 +31,8 @@
         <item quantity="other">已播放 %d 个视频，停止播放</item>
     </plurals>
     <string name="stopped_after_min">已播放 %d 分钟，停止播放</string>
+    <string name="screen_on">亮屏播放</string>
+    <string name="screen_off">黑屏播放</string>
     <string name="up_next">下一个：%1$s · %2$s</string>
     <string name="up_next_info">%d 秒后播放 · 按确定立即播放 · 按返回停止</string>
     <string name="nothing_to_play">此文件夹中没有可播放的内容。</string>

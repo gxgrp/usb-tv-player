@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var shuffleVideos: Button
     private lateinit var shuffleAll: Button
     private lateinit var stopAfter: Button
+    private lateinit var screen: Button
     private lateinit var playMusic: Button
     private lateinit var shuffleMusic: Button
     private lateinit var message: TextView
@@ -81,6 +82,7 @@ class MainActivity : ComponentActivity() {
         shuffleVideos = findViewById(R.id.shuffle_videos)
         shuffleAll = findViewById(R.id.shuffle_all)
         stopAfter = findViewById(R.id.stop_after)
+        screen = findViewById(R.id.screen)
         playMusic = findViewById(R.id.play_music)
         shuffleMusic = findViewById(R.id.shuffle_music)
         message = findViewById(R.id.message)
@@ -98,6 +100,11 @@ class MainActivity : ComponentActivity() {
         shuffleAll.setOnClickListener { play(PlayerActivity.MODE_VIDEO, 0, shuffle = true, all = true) }
         stopAfter.setOnClickListener { chooseStop() }
         showStopAfter()
+        screen.setOnClickListener {
+            prefs.edit().putBoolean("screenOff", !screenOff()).apply()
+            showScreen()
+        }
+        showScreen()
         playMusic.setOnClickListener { play(PlayerActivity.MODE_MUSIC, listing?.let(::songIndex) ?: 0, shuffle = false) }
         shuffleMusic.setOnClickListener { play(PlayerActivity.MODE_MUSIC, 0, shuffle = true) }
         allow.setOnClickListener { askAccess() }
@@ -128,10 +135,11 @@ class MainActivity : ComponentActivity() {
         // A drive may have been removed while a video played.
         val current = dir
         if (current != null && !current.exists()) showDrives(autoOpen = false)
-        // Back from playing: where to continue may have moved.
+        // Back from playing: where to continue may have moved, and Menu may have switched the screen.
         else listing?.let {
             showContinue(it)
             showMusic(it)
+            showScreen()
         }
     }
 
@@ -229,6 +237,7 @@ class MainActivity : ComponentActivity() {
                 shuffleVideos.visibility = if (l.videos.size > 1) View.VISIBLE else View.GONE
                 shuffleAll.visibility = View.GONE
                 stopAfter.visibility = playVideos.visibility
+                screen.visibility = playVideos.visibility
                 playMusic.visibility = if (l.songs.isNotEmpty()) View.VISIBLE else View.GONE
                 shuffleMusic.visibility = if (l.songs.size > 1) View.VISIBLE else View.GONE
                 actions.visibility = if (l.videos.isEmpty() && l.songs.isEmpty()) View.GONE else View.VISIBLE
@@ -283,6 +292,7 @@ class MainActivity : ComponentActivity() {
         shuffleAll.text = getString(R.string.shuffle_all, count)
         shuffleAll.visibility = View.VISIBLE
         stopAfter.visibility = View.VISIBLE
+        screen.visibility = View.VISIBLE
         actions.visibility = View.VISIBLE
     }
 
@@ -301,6 +311,11 @@ class MainActivity : ComponentActivity() {
             else -> getString(R.string.dont_stop)
         }
     }
+
+    /** Videos play with a black screen, sound only. */
+    private fun screenOff() = prefs.getBoolean("screenOff", false)
+
+    private fun showScreen() = screen.setText(if (screenOff()) R.string.screen_off else R.string.screen_on)
 
     /** Count and minutes for each choice, in the order shown. */
     private val stopChoices = listOf(0 to 0) + (1..10).map { it to 0 } + listOf(15, 30, 45, 60, 90, 120).map { 0 to it }
@@ -355,6 +370,7 @@ class MainActivity : ComponentActivity() {
                 .putExtra(PlayerActivity.EXTRA_ALL, all)
                 .putExtra(PlayerActivity.EXTRA_STOP_AFTER, if (mode == PlayerActivity.MODE_VIDEO) stopAfterCount() else 0)
                 .putExtra(PlayerActivity.EXTRA_STOP_MINUTES, if (mode == PlayerActivity.MODE_VIDEO) stopMinutes() else 0)
+                .putExtra(PlayerActivity.EXTRA_SCREEN_OFF, mode == PlayerActivity.MODE_VIDEO && screenOff())
         )
     }
 
