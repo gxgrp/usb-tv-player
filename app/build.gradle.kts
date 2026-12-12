@@ -13,8 +13,8 @@ android {
         applicationId = "cc.gaoxun.tvplayer"
         minSdk = 24
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.4.2"
+        versionCode = 9
+        versionName = "1.5.0"
         // The only native code is FFmpeg, kept for one ABI (64-bit ARM unless -Pabi=...), so the APK installs only there.
         ndk { abiFilters += (findProperty("abi") as String?) ?: "arm64-v8a" }
     }
