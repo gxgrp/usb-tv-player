@@ -13,7 +13,7 @@
     <string name="shuffle_videos">Shuffle videos</string>
     <string name="shuffle_all">Shuffle all folders (%d)</string>
     <string name="play_music">Play music (%d)</string>
-    <string name="play_music_from">Play music from %s</string>
+    <string name="play_music_from">Play music: %s</string>
     <string name="shuffle_music">Shuffle music</string>
     <plurals name="stop_after_videos">
         <item quantity="one">Stop after %d video</item>
@@ -22,11 +22,27 @@
     <string name="stop_after_min">Stop after %d min</string>
     <string name="dont_stop">Don\'t stop</string>
     <string name="stop_title">Stop playing videos</string>
-    <plurals name="after_videos">
-        <item quantity="one">After %d video</item>
-        <item quantity="other">After %d videos</item>
+    <string name="stop_by_videos">By video count</string>
+    <string name="stop_by_time">By time</string>
+    <plurals name="choice_videos">
+        <item quantity="one">%d video</item>
+        <item quantity="other">%d videos</item>
     </plurals>
-    <string name="after_min">After %d min</string>
+    <string name="choice_min">%d min</string>
+    <plurals name="folder_count">
+        <item quantity="one">%d folder</item>
+        <item quantity="other">%d folders</item>
+    </plurals>
+    <plurals name="video_count">
+        <item quantity="one">%d video</item>
+        <item quantity="other">%d videos</item>
+    </plurals>
+    <plurals name="song_count">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+    <string name="badge_next">Next</string>
+    <string name="badge_last">Last</string>
     <string name="video_n_limit">Video %1$d of %2$d · %3$d of %4$d before stopping</string>
     <string name="video_n_until">Video %1$d of %2$d · stops at %3$s</string>
     <plurals name="stopped_after">
@@ -43,6 +59,7 @@
     <string name="cant_play_any">Can\'t play any file in this folder.</string>
     <string name="video_n">Video %1$d of %2$d</string>
     <string name="song_n">Song %1$d of %2$d</string>
-    <string name="info">%1$s · %2$s</string>
-    <string name="info_paused">%1$s · %2$s · Paused</string>
+    <string name="paused">Paused</string>
+    <string name="hint_video">OK Play · ◀▶ ±10s · ▲▼ Prev/Next · Menu Screen · Back Exit</string>
+    <string name="hint_music">OK Play · ◀▶ Prev/Next · Back Exit</string>
 </resources>

@@ -50,6 +50,8 @@ class PlayerActivity : Activity() {
         private const val SAVE_MS = 15_000L
         private const val RESTART_MS = 5_000L
         private const val UP_NEXT_MS = 10_000L
+        private const val FADE_IN_MS = 160L
+        private const val FADE_OUT_MS = 220L
     }
 
     /** Videos of the folder that in-order play goes on to, from [start]. */
@@ -57,9 +59,14 @@ class PlayerActivity : Activity() {
 
     private lateinit var player: ExoPlayer
     private lateinit var video: PlayerView
+    private lateinit var pauseBadge: View
     private lateinit var overlay: View
     private lateinit var name: TextView
+    private lateinit var badgeScreenOff: TextView
+    private lateinit var badgePaused: TextView
     private lateinit var info: TextView
+    private lateinit var timeView: TextView
+    private lateinit var hints: TextView
     private lateinit var progress: ProgressBar
     private var music = false
     /** Videos play with a black screen, sound only, as music does. */
@@ -77,6 +84,7 @@ class PlayerActivity : Activity() {
         finish()
     }
     private var hideAt = 0L
+    private var overlayShown = false
     private val main = Handler(Looper.getMainLooper())
     private lateinit var resume: Resume
     private var dir = File("")
@@ -103,10 +111,10 @@ class PlayerActivity : Activity() {
 
     private val tick = object : Runnable {
         override fun run() {
-            if (overlay.visibility != View.VISIBLE) return
+            if (!overlayShown) return
             if (!player.isPlaying && player.playbackState != Player.STATE_BUFFERING) hideAt = Long.MAX_VALUE
             if (System.currentTimeMillis() >= hideAt) {
-                overlay.visibility = View.GONE
+                hideOverlay()
                 return
             }
             updateOverlay()
@@ -117,9 +125,14 @@ class PlayerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_player)
+        pauseBadge = findViewById(R.id.pause_badge)
         overlay = findViewById(R.id.overlay)
         name = findViewById(R.id.name)
+        badgeScreenOff = findViewById(R.id.badge_screen_off)
+        badgePaused = findViewById(R.id.badge_paused)
         info = findViewById(R.id.info)
+        timeView = findViewById(R.id.time)
+        hints = findViewById(R.id.hints)
         progress = findViewById(R.id.progress)
         hideSystemBars()
 
@@ -240,6 +253,7 @@ class PlayerActivity : Activity() {
     private fun showScreen() {
         val dark = music || screenOff
         video.visibility = if (dark) View.GONE else View.VISIBLE
+        if (dark) pauseBadge.visibility = View.GONE
         // Dims the panel where the TV allows it; elsewhere the screen is just black.
         window.attributes = window.attributes.apply {
             screenBrightness = if (dark) 0f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
@@ -393,7 +407,7 @@ class PlayerActivity : Activity() {
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK ->
-                if (player.isPlaying) player.pause() else play()
+                if (player.playWhenReady) player.pause() else play()
             KeyEvent.KEYCODE_MEDIA_PLAY -> play()
             KeyEvent.KEYCODE_MEDIA_PAUSE -> player.pause()
             KeyEvent.KEYCODE_DPAD_LEFT -> if (music) previous() else player.seekBack()
@@ -438,14 +452,33 @@ class PlayerActivity : Activity() {
 
     private fun showOverlay() {
         hideAt = System.currentTimeMillis() + OVERLAY_MS
-        overlay.visibility = View.VISIBLE
+        if (!overlayShown) {
+            overlayShown = true
+            overlay.animate().cancel()
+            overlay.alpha = 0f
+            overlay.visibility = View.VISIBLE
+            overlay.animate().alpha(1f).setDuration(FADE_IN_MS).start()
+        } else if (overlay.alpha < 1f) {
+            overlay.animate().cancel()
+            overlay.visibility = View.VISIBLE
+            overlay.animate().alpha(1f).setDuration(FADE_IN_MS).start()
+        }
         updateOverlay()
         main.removeCallbacks(tick)
         main.postDelayed(tick, 500)
     }
 
+    private fun hideOverlay() {
+        overlayShown = false
+        main.removeCallbacks(tick)
+        overlay.animate().cancel()
+        overlay.animate().alpha(0f).setDuration(FADE_OUT_MS).withEndAction {
+            if (!overlayShown) overlay.visibility = View.GONE
+        }.start()
+    }
+
     private fun refreshOverlay() {
-        if (!music && !screenOff) showOverlay() else if (overlay.visibility == View.VISIBLE) updateOverlay()
+        if (!music && !screenOff) showOverlay() else if (overlayShown) updateOverlay()
     }
 
     private fun updateOverlay() {
@@ -453,12 +486,17 @@ class PlayerActivity : Activity() {
             val left = (upNextAt - System.currentTimeMillis()).coerceIn(0L, UP_NEXT_MS)
             name.text = getString(R.string.up_next, next.dir.name, next.videos[next.start].nameWithoutExtension)
             info.text = getString(R.string.up_next_info, (left + 999) / 1000)
+            timeView.visibility = View.GONE
+            badgePaused.visibility = View.GONE
+            badgeScreenOff.visibility = if (screenOff) View.VISIBLE else View.GONE
+            pauseBadge.visibility = View.GONE
+            hints.visibility = View.GONE
             progress.progress = ((UP_NEXT_MS - left) * 1000 / UP_NEXT_MS).toInt()
             return
         }
         val index = player.currentMediaItemIndex
         name.text = files.getOrNull(index)?.nameWithoutExtension ?: ""
-        val count = when {
+        info.text = when {
             music -> getString(R.string.song_n, index + 1, files.size)
             stopAfter > 0 -> getString(R.string.video_n_limit, index + 1, files.size, (finished + 1).coerceAtMost(stopAfter), stopAfter)
             stopMinutes > 0 -> getString(R.string.video_n_until, index + 1, files.size, stopAt)
@@ -466,9 +504,15 @@ class PlayerActivity : Activity() {
         }
         val duration = player.duration
         val position = player.currentPosition
-        val time = if (duration > 0) "${clock(position)} / ${clock(duration)}" else clock(position)
-        val paused = !player.isPlaying && player.playbackState == Player.STATE_READY
-        info.text = getString(if (paused) R.string.info_paused else R.string.info, count, time)
+        timeView.visibility = View.VISIBLE
+        timeView.text = if (duration > 0) "${clock(position)} / ${clock(duration)}" else clock(position)
+        val paused = !player.playWhenReady &&
+            (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+        badgePaused.visibility = if (paused) View.VISIBLE else View.GONE
+        badgeScreenOff.visibility = if (!music && screenOff) View.VISIBLE else View.GONE
+        pauseBadge.visibility = if (paused && !music && !screenOff) View.VISIBLE else View.GONE
+        hints.visibility = if (paused) View.VISIBLE else View.GONE
+        if (paused) hints.setText(if (music) R.string.hint_music else R.string.hint_video)
         progress.progress = if (duration > 0) (position * 1000 / duration).toInt() else 0
     }
 

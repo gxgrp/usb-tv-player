@@ -1,8 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FF12161C</color>
+    <color name="bg">#FF11151B</color>
     <color name="text">#FFF2F4F7</color>
-    <color name="dim">#FFA9B1BC</color>
+    <color name="dim">#FFA2ABB8</color>
+    <color name="muted">#FF768190</color>
     <color name="accent">#FF2F7DF6</color>
-    <color name="item">#FF1E242C</color>
+    <color name="accent_soft">#FF6CA6FF</color>
+    <color name="item">#FF1B212A</color>
+    <color name="item_border">#18FFFFFF</color>
+    <color name="chip">#FF171C24</color>
+    <color name="chip_border">#28FFFFFF</color>
+    <color name="chip_active">#FF1D3252</color>
+    <color name="primary_soft">#FF1C2E4A</color>
+    <color name="focus_ring">#CCFFFFFF</color>
+    <color name="dialog_bg">#FF171D26</color>
+    <color name="icon_drive">#FFE3E8F0</color>
+    <color name="icon_folder">#FFF5C04E</color>
+    <color name="icon_video">#FF78B0FF</color>
+    <color name="icon_music">#FF85E396</color>
 </resources>

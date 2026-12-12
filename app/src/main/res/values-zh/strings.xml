@@ -13,18 +13,31 @@
     <string name="shuffle_videos">随机播放视频</string>
     <string name="shuffle_all">随机播放所有文件夹（%d）</string>
     <string name="play_music">播放音乐（%d）</string>
-    <string name="play_music_from">从 %s 播放音乐</string>
+    <string name="play_music_from">继续音乐：%s</string>
     <string name="shuffle_music">随机播放音乐</string>
     <plurals name="stop_after_videos">
-        <item quantity="other">播放 %d 个视频后停止</item>
+        <item quantity="other">播 %d 个视频后停</item>
     </plurals>
-    <string name="stop_after_min">播放 %d 分钟后停止</string>
+    <string name="stop_after_min">播 %d 分钟后停</string>
     <string name="dont_stop">不自动停止</string>
     <string name="stop_title">自动停止播放视频</string>
-    <plurals name="after_videos">
-        <item quantity="other">%d 个视频后</item>
+    <string name="stop_by_videos">按视频个数</string>
+    <string name="stop_by_time">按播放时间</string>
+    <plurals name="choice_videos">
+        <item quantity="other">%d 个视频</item>
     </plurals>
-    <string name="after_min">%d 分钟后</string>
+    <string name="choice_min">%d 分钟</string>
+    <plurals name="folder_count">
+        <item quantity="other">%d 个文件夹</item>
+    </plurals>
+    <plurals name="video_count">
+        <item quantity="other">%d 个视频</item>
+    </plurals>
+    <plurals name="song_count">
+        <item quantity="other">%d 首歌曲</item>
+    </plurals>
+    <string name="badge_next">继续</string>
+    <string name="badge_last">上次</string>
     <string name="video_n_limit">视频 %1$d/%2$d · 停止前第 %3$d/%4$d 个</string>
     <string name="video_n_until">视频 %1$d/%2$d · %3$s 停止</string>
     <plurals name="stopped_after">
@@ -40,6 +53,7 @@
     <string name="cant_play_any">此文件夹中的文件都无法播放。</string>
     <string name="video_n">视频 %1$d/%2$d</string>
     <string name="song_n">歌曲 %1$d/%2$d</string>
-    <string name="info">%1$s · %2$s</string>
-    <string name="info_paused">%1$s · %2$s · 已暂停</string>
+    <string name="paused">已暂停</string>
+    <string name="hint_video">确定 播放 · 左右 ±10秒 · 上下 切集 · 菜单 亮/黑屏 · 返回 退出</string>
+    <string name="hint_music">确定 播放 · 左右 切歌 · 返回 退出</string>
 </resources>

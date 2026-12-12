@@ -1,7 +1,7 @@
 package cc.gaoxun.tvplayer
 
 import android.Manifest
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,11 +14,15 @@ import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -26,10 +30,21 @@ import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
-    private class Entry(val label: String, val icon: Int, val file: File, val drive: Drive?)
+    private class Entry(
+        val label: String,
+        val icon: Int,
+        val iconTint: Int,
+        val status: String?,
+        val badge: String?,
+        val hasChevron: Boolean,
+        val file: File,
+        val drive: Drive?
+    )
 
     private lateinit var title: TextView
-    private lateinit var actions: View
+    private lateinit var subtitle: TextView
+    private lateinit var settings: View
+    private lateinit var actions: HorizontalScrollView
     private lateinit var continueVideos: Button
     private lateinit var playVideos: Button
     private lateinit var shuffleVideos: Button
@@ -50,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
     /** The drive being browsed and the folder in it; both null on the drive list. */
     private var root: File? = null
+    private var rootName: String? = null
     private var dir: File? = null
     private var listing: Listing? = null
     private var loadId = 0
@@ -60,7 +76,7 @@ class MainActivity : ComponentActivity() {
         val r = root ?: return@registerForActivityResult
         if (moved != dir && moved.isDirectory) {
             prefs.edit().putString("dir", moved.path).apply()
-            open(r, moved)
+            open(r, moved, rootName)
         }
     }
 
@@ -76,6 +92,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         title = findViewById(R.id.title)
+        subtitle = findViewById(R.id.subtitle)
+        settings = findViewById(R.id.settings)
         actions = findViewById(R.id.actions)
         continueVideos = findViewById(R.id.continue_videos)
         playVideos = findViewById(R.id.play_videos)
@@ -140,6 +158,7 @@ class MainActivity : ComponentActivity() {
             showContinue(it)
             showMusic(it)
             showScreen()
+            adapter.submit(buildEntries(it), resetScroll = false)
         }
     }
 
@@ -152,14 +171,16 @@ class MainActivity : ComponentActivity() {
     private fun askAccess() = requestPermissions(permissions(), 1)
 
     @Deprecated("Activity result API isn't worth a dependency for one request")
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         @Suppress("DEPRECATION")
-        super.onRequestPermissionsResult(requestCode, permissions, results)
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (hasAccess()) {
             allow.visibility = View.GONE
             start()
         } else {
             title.text = getString(R.string.app_name)
+            subtitle.visibility = View.GONE
+            settings.visibility = View.GONE
             actions.visibility = View.GONE
             adapter.submit(emptyList())
             message.text = getString(R.string.need_access)
@@ -173,12 +194,14 @@ class MainActivity : ComponentActivity() {
     private fun start() {
         val last = prefs.getString("dir", null)?.let(::File)
         val lastRoot = prefs.getString("root", null)?.let(::File)
-        if (last != null && lastRoot != null && last.isDirectory && last.canRead()) open(lastRoot, last)
+        val lastRootName = prefs.getString("rootName", null)
+        if (last != null && lastRoot != null && last.isDirectory && last.canRead()) open(lastRoot, last, lastRootName)
         else showDrives(autoOpen = true)
     }
 
     private fun showDrives(autoOpen: Boolean) {
         root = null
+        rootName = null
         dir = null
         listing = null
         val id = ++loadId
@@ -188,26 +211,38 @@ class MainActivity : ComponentActivity() {
                 if (id != loadId) return@post
                 val usb = drives.filter { it.removable }
                 if (autoOpen && usb.size == 1) {
-                    open(usb[0].dir, usb[0].dir)
+                    open(usb[0].dir, usb[0].dir, usb[0].name)
                     return@post
                 }
                 title.text = getString(R.string.drives)
+                subtitle.visibility = View.GONE
+                settings.visibility = View.GONE
                 actions.visibility = View.GONE
                 showMessage(if (usb.isEmpty()) getString(R.string.no_drives) else null)
                 adapter.submit(drives.map {
-                    Entry(it.name, if (it.removable) R.drawable.ic_drive else R.drawable.ic_folder, it.dir, it)
+                    Entry(
+                        label = it.name,
+                        icon = if (it.removable) R.drawable.ic_drive else R.drawable.ic_folder,
+                        iconTint = if (it.removable) R.color.icon_drive_tint else R.color.icon_folder_tint,
+                        status = null,
+                        badge = if (it.removable) getString(R.string.usb) else null,
+                        hasChevron = true,
+                        file = it.dir,
+                        drive = it
+                    )
                 })
-                list.post { list.getChildAt(0)?.requestFocus() }
+                list.post { list.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
             }
         }
     }
 
-    private fun open(driveRoot: File, folder: File, focus: File? = null) {
+    private fun open(driveRoot: File, folder: File, driveName: String? = rootName, focus: File? = null) {
         root = driveRoot
+        rootName = driveName
         dir = folder
         listing = null
         val id = ++loadId
-        title.text = folder.path
+        updateHeader(driveRoot, folder, driveName, null)
         io.execute {
             val l = Media.list(folder)
             // Counted after the list shows, since a whole drive can take a while.
@@ -219,14 +254,14 @@ class MainActivity : ComponentActivity() {
                 if (id != loadId) return@post
                 listing = l
                 if (l == null) {
+                    settings.visibility = View.GONE
                     actions.visibility = View.GONE
                     adapter.submit(emptyList())
                     showMessage(getString(R.string.cant_read))
                     return@post
                 }
-                val entries = l.folders.map { Entry(it.name, R.drawable.ic_folder, it, null) } +
-                    l.videos.map { Entry(it.name, R.drawable.ic_video, it, null) } +
-                    l.songs.map { Entry(it.name, R.drawable.ic_music, it, null) }
+                updateHeader(driveRoot, folder, driveName, l)
+                val entries = buildEntries(l)
                 adapter.submit(entries)
                 showMessage(if (entries.isEmpty()) getString(R.string.empty_folder) else null)
 
@@ -236,11 +271,11 @@ class MainActivity : ComponentActivity() {
                 showContinue(l)
                 shuffleVideos.visibility = if (l.videos.size > 1) View.VISIBLE else View.GONE
                 shuffleAll.visibility = View.GONE
-                stopAfter.visibility = playVideos.visibility
-                screen.visibility = playVideos.visibility
+                settings.visibility = if (l.videos.isNotEmpty()) View.VISIBLE else View.GONE
                 playMusic.visibility = if (l.songs.isNotEmpty()) View.VISIBLE else View.GONE
                 shuffleMusic.visibility = if (l.songs.size > 1) View.VISIBLE else View.GONE
                 actions.visibility = if (l.videos.isEmpty() && l.songs.isEmpty()) View.GONE else View.VISIBLE
+                actions.scrollTo(0, 0)
 
                 val at = focus?.let { f -> entries.indexOfFirst { it.file == f } } ?: -1
                 when {
@@ -250,10 +285,79 @@ class MainActivity : ComponentActivity() {
                     }
                     actions.isVisible ->
                         listOf(continueVideos, playVideos, playMusic).first { it.isVisible }.requestFocus()
-                    else -> list.post { list.getChildAt(0)?.requestFocus() }
+                    else -> list.post { list.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
                 }
             }
         }
+    }
+
+    private fun updateHeader(driveRoot: File, folder: File, driveName: String?, l: Listing?) {
+        val rootLabel = driveName ?: driveRoot.name.ifEmpty { driveRoot.path }
+        val isRoot = folder == driveRoot
+        title.text = if (isRoot) rootLabel else folder.name
+
+        val parts = ArrayList<String>(4)
+        if (!isRoot) {
+            val rel = folder.path.removePrefix(driveRoot.path).trimStart(File.separatorChar)
+            val parents = rel.split(File.separatorChar).dropLast(1).filter { it.isNotEmpty() }
+            val crumb = (listOf(rootLabel) + parents).joinToString(" › ")
+            parts.add(crumb)
+        }
+        if (l != null) {
+            if (l.folders.isNotEmpty()) parts.add(resources.getQuantityString(R.plurals.folder_count, l.folders.size, l.folders.size))
+            if (l.videos.isNotEmpty()) parts.add(resources.getQuantityString(R.plurals.video_count, l.videos.size, l.videos.size))
+            if (l.songs.isNotEmpty()) parts.add(resources.getQuantityString(R.plurals.song_count, l.songs.size, l.songs.size))
+        }
+        if (parts.isEmpty()) {
+            subtitle.visibility = View.GONE
+        } else {
+            subtitle.text = parts.joinToString("  ·  ")
+            subtitle.visibility = View.VISIBLE
+        }
+    }
+
+    private fun buildEntries(l: Listing): List<Entry> {
+        val nextVideo = resumeName(l)
+        val lastSong = dir?.let(resume::song)
+        return l.folders.map {
+            Entry(it.name, R.drawable.ic_folder, R.color.icon_folder_tint, null, null, hasChevron = true, it, null)
+        } + l.videos.map { f ->
+            val pos = resume.position(f)
+            val status = when {
+                pos > 0L -> formatClock(pos)
+                f.name == nextVideo -> getString(R.string.badge_next)
+                else -> null
+            }
+            Entry(
+                label = f.nameWithoutExtension.ifEmpty { f.name },
+                icon = R.drawable.ic_video,
+                iconTint = R.color.icon_video_tint,
+                status = status,
+                badge = f.extension.uppercase().takeIf { it.isNotEmpty() },
+                hasChevron = false,
+                file = f,
+                drive = null
+            )
+        } + l.songs.map { f ->
+            Entry(
+                label = f.nameWithoutExtension.ifEmpty { f.name },
+                icon = R.drawable.ic_music,
+                iconTint = R.color.icon_music_tint,
+                status = if (f.name == lastSong) getString(R.string.badge_last) else null,
+                badge = f.extension.uppercase().takeIf { it.isNotEmpty() },
+                hasChevron = false,
+                file = f,
+                drive = null
+            )
+        }
+    }
+
+    private fun formatClock(ms: Long): String {
+        val s = ms / 1000
+        val h = s / 3600
+        val m = s / 60 % 60
+        val sec = s % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
     }
 
     /** The video "Continue" starts from: where ordered play last stopped, unless that's the very start. */
@@ -270,8 +374,11 @@ class MainActivity : ComponentActivity() {
         val wasShown = continueVideos.isVisible
         continueVideos.text = getString(R.string.continue_video, name?.substringBeforeLast('.'))
         continueVideos.visibility = if (name == null) View.GONE else View.VISIBLE
-        // Back from playing part way: Continue is what you'd press next.
-        if (name != null && !wasShown && playVideos.hasFocus()) continueVideos.requestFocus()
+        if (name != null && !wasShown) {
+            actions.post { actions.scrollTo(0, 0) }
+            // Back from playing part way: Continue is what you'd press next.
+            if (playVideos.hasFocus()) continueVideos.requestFocus()
+        }
     }
 
     /** The song "Play music" starts from: where in-order music last played, else the first. */
@@ -291,8 +398,7 @@ class MainActivity : ComponentActivity() {
         if (count <= l.videos.size) return
         shuffleAll.text = getString(R.string.shuffle_all, count)
         shuffleAll.visibility = View.VISIBLE
-        stopAfter.visibility = View.VISIBLE
-        screen.visibility = View.VISIBLE
+        settings.visibility = View.VISIBLE
         actions.visibility = View.VISIBLE
     }
 
@@ -315,31 +421,63 @@ class MainActivity : ComponentActivity() {
     /** Videos play with a black screen, sound only. */
     private fun screenOff() = prefs.getBoolean("screenOff", false)
 
-    private fun showScreen() = screen.setText(if (screenOff()) R.string.screen_off else R.string.screen_on)
-
-    /** Count and minutes for each choice, in the order shown. */
-    private val stopChoices = listOf(0 to 0) + (1..10).map { it to 0 } + listOf(15, 30, 45, 60, 90, 120).map { 0 to it }
+    private fun showScreen() {
+        val off = screenOff()
+        screen.setText(if (off) R.string.screen_off else R.string.screen_on)
+        screen.setCompoundDrawablesRelativeWithIntrinsicBounds(
+            if (off) R.drawable.ic_screen_off else R.drawable.ic_screen_on, 0, 0, 0
+        )
+        screen.setBackgroundResource(if (off) R.drawable.chip_active_bg else R.drawable.chip_bg)
+    }
 
     private fun chooseStop() {
-        val labels = stopChoices.map { (n, min) ->
+        val dialog = Dialog(this, R.style.Theme_TvPlayer_Dialog)
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_stop, null)
+        dialog.setContentView(view)
+
+        val current = stopAfterCount() to stopMinutes()
+        val bindings = listOf(
+            R.id.choice_none to (0 to 0),
+            R.id.choice_v1 to (1 to 0),
+            R.id.choice_v2 to (2 to 0),
+            R.id.choice_v3 to (3 to 0),
+            R.id.choice_v4 to (4 to 0),
+            R.id.choice_v5 to (5 to 0),
+            R.id.choice_v6 to (6 to 0),
+            R.id.choice_v7 to (7 to 0),
+            R.id.choice_v8 to (8 to 0),
+            R.id.choice_v9 to (9 to 0),
+            R.id.choice_v10 to (10 to 0),
+            R.id.choice_m15 to (0 to 15),
+            R.id.choice_m30 to (0 to 30),
+            R.id.choice_m45 to (0 to 45),
+            R.id.choice_m60 to (0 to 60),
+            R.id.choice_m90 to (0 to 90),
+            R.id.choice_m120 to (0 to 120)
+        )
+        var initial: View? = null
+        for ((id, choice) in bindings) {
+            val btn = view.findViewById<Button>(id)
+            val (n, min) = choice
             when {
-                min > 0 -> getString(R.string.after_min, min)
-                n > 0 -> resources.getQuantityString(R.plurals.after_videos, n, n)
-                else -> getString(R.string.dont_stop)
+                min > 0 -> btn.text = getString(R.string.choice_min, min)
+                n > 0 -> btn.text = resources.getQuantityString(R.plurals.choice_videos, n, n)
             }
-        }.toTypedArray()
-        val now = stopChoices.indexOf(stopAfterCount() to stopMinutes()).coerceAtLeast(0)
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(R.string.stop_title)
-            .setSingleChoiceItems(labels, now) { dialog, which ->
-                val (n, min) = stopChoices[which]
+            if (choice == current) {
+                btn.isSelected = true
+                initial = btn
+            }
+            btn.setOnClickListener {
                 prefs.edit().putInt("stopAfter", n).putInt("stopMinutes", min).apply()
                 showStopAfter()
                 dialog.dismiss()
             }
-            .show()
-            // The remote starts on the current choice, once the list has laid out.
-            .listView.let { list -> list.post { list.setSelection(now) } }
+        }
+        dialog.show()
+        val widthPx = (resources.displayMetrics.widthPixels * 0.78f).toInt()
+            .coerceAtMost((740 * resources.displayMetrics.density).toInt())
+        dialog.window?.setLayout(widthPx, WindowManager.LayoutParams.WRAP_CONTENT)
+        initial?.post { initial.requestFocus() }
     }
 
     private fun showMessage(text: String?) {
@@ -350,8 +488,8 @@ class MainActivity : ComponentActivity() {
     private fun onEntry(e: Entry) {
         val l = listing
         when {
-            e.drive != null -> open(e.drive.dir, e.drive.dir)
-            e.file.isDirectory -> open(root ?: e.file, e.file)
+            e.drive != null -> open(e.drive.dir, e.drive.dir, e.drive.name)
+            e.file.isDirectory -> open(root ?: e.file, e.file, rootName)
             l != null && Media.isVideo(e.file) -> play(PlayerActivity.MODE_VIDEO, l.videos.indexOf(e.file), false)
             l != null && Media.isSong(e.file) -> play(PlayerActivity.MODE_MUSIC, l.songs.indexOf(e.file), false)
         }
@@ -359,7 +497,11 @@ class MainActivity : ComponentActivity() {
 
     private fun play(mode: String, start: Int, shuffle: Boolean, all: Boolean = false) {
         val folder = dir ?: return
-        prefs.edit().putString("dir", folder.path).putString("root", root?.path).apply()
+        prefs.edit()
+            .putString("dir", folder.path)
+            .putString("root", root?.path)
+            .putString("rootName", rootName)
+            .apply()
         startPlayer.launch(
             Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_DIR, folder.path)
@@ -381,33 +523,59 @@ class MainActivity : ComponentActivity() {
         when {
             current == null -> finish()
             r == null || current == r || current.parentFile == null -> showDrives(autoOpen = false)
-            else -> open(r, current.parentFile!!, focus = current)
+            else -> open(r, current.parentFile!!, rootName, focus = current)
         }
     }
 
-    private inner class EntryAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    private class EntryHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val icon: ImageView = view.findViewById(R.id.icon)
+        val label: TextView = view.findViewById(R.id.label)
+        val status: TextView = view.findViewById(R.id.status)
+        val badge: TextView = view.findViewById(R.id.badge)
+        val chevron: ImageView = view.findViewById(R.id.chevron)
+    }
+
+    private inner class EntryAdapter : RecyclerView.Adapter<EntryHolder>() {
         private var items: List<Entry> = emptyList()
 
-        fun submit(entries: List<Entry>) {
+        fun submit(entries: List<Entry>, resetScroll: Boolean = true) {
+            val sameSize = !resetScroll && items.size == entries.size
             items = entries
-            @Suppress("NotifyDataSetChanged")
-            notifyDataSetChanged()
-            list.scrollToPosition(0)
+            if (sameSize) {
+                notifyItemRangeChanged(0, items.size, Unit)
+            } else {
+                @Suppress("NotifyDataSetChanged")
+                notifyDataSetChanged()
+                if (resetScroll) list.scrollToPosition(0)
+            }
         }
 
         override fun getItemCount() = items.size
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): EntryHolder {
             val v = LayoutInflater.from(parent.context).inflate(R.layout.item_entry, parent, false)
-            return object : RecyclerView.ViewHolder(v) {}
+            return EntryHolder(v)
         }
 
-        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        override fun onBindViewHolder(holder: EntryHolder, position: Int) {
             val e = items[position]
-            val v = holder.itemView as TextView
-            v.text = e.label
-            v.setCompoundDrawablesRelativeWithIntrinsicBounds(e.icon, 0, 0, 0)
-            v.setOnClickListener { items.getOrNull(holder.bindingAdapterPosition)?.let(::onEntry) }
+            holder.icon.setImageResource(e.icon)
+            holder.icon.imageTintList = ContextCompat.getColorStateList(this@MainActivity, e.iconTint)
+            holder.label.text = e.label
+            if (e.status != null) {
+                holder.status.text = e.status
+                holder.status.visibility = View.VISIBLE
+            } else {
+                holder.status.visibility = View.GONE
+            }
+            if (e.badge != null) {
+                holder.badge.text = e.badge
+                holder.badge.visibility = View.VISIBLE
+            } else {
+                holder.badge.visibility = View.GONE
+            }
+            holder.chevron.visibility = if (e.hasChevron) View.VISIBLE else View.GONE
+            holder.itemView.setOnClickListener { items.getOrNull(holder.bindingAdapterPosition)?.let(::onEntry) }
         }
     }
 }

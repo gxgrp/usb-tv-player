@@ -14,7 +14,7 @@ Plays videos and music from a USB drive on a 64-bit Android TV or TV box, with t
    - **Screen on**: press OK to switch to **Screen off**, and videos then play with the screen black, sound only, like music. Kept until you switch it back.
    - **Play music**: every song in the folder, in name order, starting over after the last one. The screen stays black. Starts with the song you were on last time, from its beginning; the button then names it.
    - **Shuffle music**: the same songs in random order.
-3. Or pick a file to start from it.
+3. Or pick a file to start from it. A video left part way shows where it stopped, and the one Continue starts shows **Next**; the song Play music starts with shows **Last**.
 
 A video you leave part way starts where you left it next time, whichever way you play it. Press Up to go back to its start.
 
@@ -31,7 +31,7 @@ Remote keys while playing:
 
 The app shows Chinese (U盘播放器) when the TV is set to Chinese, English otherwise.
 
-Any key shows the name and time for a few seconds; on music and with the screen off, the screen goes black again after that.
+Any key shows the name and time for a few seconds, and while paused the keys too; on music and with the screen off, the screen goes black again after that.
 
 Plays MP4, MKV, WebM, MOV, AVI, TS, FLV, MPG videos and MP3, FLAC, M4A/AAC, OGG/Opus, WAV music. AC3, E-AC3, DTS and TrueHD sound is decoded in software when the TV can't.
 
