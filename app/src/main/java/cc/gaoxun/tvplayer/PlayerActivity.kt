@@ -460,7 +460,7 @@ class PlayerActivity : Activity() {
         name.text = files.getOrNull(index)?.nameWithoutExtension ?: ""
         val count = when {
             music -> getString(R.string.song_n, index + 1, files.size)
-            stopAfter > 0 -> getString(R.string.video_n_limit, index + 1, files.size, stopAfter)
+            stopAfter > 0 -> getString(R.string.video_n_limit, index + 1, files.size, (finished + 1).coerceAtMost(stopAfter), stopAfter)
             stopMinutes > 0 -> getString(R.string.video_n_until, index + 1, files.size, stopAt)
             else -> getString(R.string.video_n, index + 1, files.size)
         }

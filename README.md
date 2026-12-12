@@ -10,7 +10,7 @@ Plays videos and music from a USB drive on a 64-bit Android TV or TV box, with t
    - **Play videos**: every video in the folder, in name order (2 before 10). After the last one, the next folder beside it that has videos (`Season 2` after `Season 1`) starts in 10 seconds, where its own Continue would; press OK to start it now, or Back to stop. With no such folder, goes back to the folder.
    - **Shuffle videos**: the same videos in random order.
    - **Shuffle all folders**: the videos in this folder and every folder inside it, in random order. Shown when folders inside have videos.
-   - **Stop after 5 videos**: playing videos stops after that many have played to the end (skipped ones don't count). Press OK to choose 1 to 10 videos, 15 min to 2 hours, or Don't stop. A time counts from when you start, paused or not, and stops even part way through a video, which then continues there next time. Music isn't affected.
+   - **Stop after 5 videos**: playing videos stops after that many have played to the end (skipped ones don't count). Any key while playing shows which of them is on (3 of 5). Press OK to choose 1 to 10 videos, 15 min to 2 hours, or Don't stop. A time counts from when you start, paused or not, and stops even part way through a video, which then continues there next time. Music isn't affected.
    - **Screen on**: press OK to switch to **Screen off**, and videos then play with the screen black, sound only, like music. Kept until you switch it back.
    - **Play music**: every song in the folder, in name order, starting over after the last one. The screen stays black. Starts with the song you were on last time, from its beginning; the button then names it.
    - **Shuffle music**: the same songs in random order.

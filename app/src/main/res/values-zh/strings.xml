@@ -25,7 +25,7 @@
         <item quantity="other">%d 个视频后</item>
     </plurals>
     <string name="after_min">%d 分钟后</string>
-    <string name="video_n_limit">视频 %1$d/%2$d · %3$d 个后停止</string>
+    <string name="video_n_limit">视频 %1$d/%2$d · 停止前第 %3$d/%4$d 个</string>
     <string name="video_n_until">视频 %1$d/%2$d · %3$s 停止</string>
     <plurals name="stopped_after">
         <item quantity="other">已播放 %d 个视频，停止播放</item>

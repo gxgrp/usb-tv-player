@@ -27,7 +27,7 @@
         <item quantity="other">After %d videos</item>
     </plurals>
     <string name="after_min">After %d min</string>
-    <string name="video_n_limit">Video %1$d of %2$d · stops after %3$d</string>
+    <string name="video_n_limit">Video %1$d of %2$d · %3$d of %4$d before stopping</string>
     <string name="video_n_until">Video %1$d of %2$d · stops at %3$s</string>
     <plurals name="stopped_after">
         <item quantity="one">Stopped after %d video</item>
