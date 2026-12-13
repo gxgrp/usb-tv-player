@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -576,6 +577,16 @@ class MainActivity : ComponentActivity() {
             }
             holder.chevron.visibility = if (e.hasChevron) View.VISIBLE else View.GONE
             holder.itemView.setOnClickListener { items.getOrNull(holder.bindingAdapterPosition)?.let(::onEntry) }
+            // Down on the last item goes back to the first; not on key repeat, so holding Down stops at the end.
+            holder.itemView.setOnKeyListener { _, code, ev ->
+                val wrap = code == KeyEvent.KEYCODE_DPAD_DOWN && ev.action == KeyEvent.ACTION_DOWN &&
+                    holder.bindingAdapterPosition == items.size - 1 && items.size > 1
+                if (wrap && ev.repeatCount == 0) {
+                    list.scrollToPosition(0)
+                    list.post { list.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
+                }
+                wrap
+            }
         }
     }
 }

@@ -44,7 +44,7 @@
         <Button android:id="@+id/choice_v2" style="@style/DialogChoiceButton" android:layout_marginEnd="8dp" />
         <Button android:id="@+id/choice_v3" style="@style/DialogChoiceButton" android:layout_marginEnd="8dp" />
         <Button android:id="@+id/choice_v4" style="@style/DialogChoiceButton" android:layout_marginEnd="8dp" />
-        <Button android:id="@+id/choice_v5" style="@style/DialogChoiceButton" />
+        <Button android:id="@+id/choice_v5" style="@style/DialogChoiceButton" android:nextFocusRight="@id/choice_v6" />
     </LinearLayout>
 
     <LinearLayout
@@ -53,7 +53,7 @@
         android:layout_marginTop="8dp"
         android:orientation="horizontal">
 
-        <Button android:id="@+id/choice_v6" style="@style/DialogChoiceButton" android:layout_marginEnd="8dp" />
+        <Button android:id="@+id/choice_v6" style="@style/DialogChoiceButton" android:layout_marginEnd="8dp" android:nextFocusLeft="@id/choice_v5" />
         <Button android:id="@+id/choice_v7" style="@style/DialogChoiceButton" android:layout_marginEnd="8dp" />
         <Button android:id="@+id/choice_v8" style="@style/DialogChoiceButton" android:layout_marginEnd="8dp" />
         <Button android:id="@+id/choice_v9" style="@style/DialogChoiceButton" android:layout_marginEnd="8dp" />
