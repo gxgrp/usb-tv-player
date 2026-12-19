@@ -29,6 +29,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import java.io.File
 import java.util.Date
+import kotlin.random.Random
 
 /** Plays a folder's videos (in order, going on to the next folder; or shuffled, optionally with its subfolders; screen on or off) or its music (in order or shuffled, looping, black screen). */
 @OptIn(UnstableApi::class)
@@ -52,6 +53,18 @@ class PlayerActivity : Activity() {
         private const val UP_NEXT_MS = 10_000L
         private const val FADE_IN_MS = 160L
         private const val FADE_OUT_MS = 220L
+        // Saved when Android recreates the player; the queue itself is rebuilt from the folder and the shuffle seed.
+        private const val S_DIR = "dir"
+        private const val S_SEED = "seed"
+        private const val S_FILE = "file"
+        private const val S_INDEX = "index"
+        private const val S_POS = "pos"
+        private const val S_FINISHED = "finished"
+        private const val S_DEADLINE = "deadline"
+        private const val S_SCREEN_OFF = "screenOff"
+        private const val S_WANT_PLAY = "wantPlay"
+        private const val S_ENDED = "ended"
+        private const val S_SKIPPING = "skipping"
     }
 
     /** Videos of the folder that in-order play goes on to, from [start]. */
@@ -76,13 +89,24 @@ class PlayerActivity : Activity() {
     private var stopAfter = 0
     private var finished = 0
     private var stopMinutes = 0
+    /** Wall-clock time the time stop ends play, 0 if none. */
+    private var deadline = 0L
     /** Clock time the time stop ends play, as shown in the overlay. */
     private var stopAt = ""
+    /** Shuffles with this, so a recreated player gets the same order back. */
+    private var seed = 0L
+    /** False once the user pauses: leaving and coming back doesn't start play again. */
+    private var wantPlay = true
+    /** File, index and position to pick up at after Android recreated the player. */
+    private var restorePath: String? = null
+    private var restoreIndex = 0
+    private var restorePos = 0L
+    /** Skipped past a file that failed: Continue and Play music point at the next one only once it plays. */
+    private var skipping = false
+    private var pending: File? = null
+    private var job: Thread? = null
 
-    private val timeUp = Runnable {
-        Toast.makeText(this, getString(R.string.stopped_after_min, stopMinutes), Toast.LENGTH_LONG).show()
-        finish()
-    }
+    private val timeUp = Runnable { timeIsUp() }
     private var hideAt = 0L
     private var overlayShown = false
     private val main = Handler(Looper.getMainLooper())
@@ -134,10 +158,19 @@ class PlayerActivity : Activity() {
         timeView = findViewById(R.id.time)
         hints = findViewById(R.id.hints)
         progress = findViewById(R.id.progress)
+        video = findViewById(R.id.video)
         hideSystemBars()
 
         resume = Resume(this)
-        dir = File(intent.getStringExtra(EXTRA_DIR) ?: "")
+        val saved = savedInstanceState
+        dir = File(saved?.getString(S_DIR) ?: intent.getStringExtra(EXTRA_DIR) ?: "")
+        // Had gone on into the next folder: the folder list opens there when playing ends.
+        if (saved != null && dir.path != intent.getStringExtra(EXTRA_DIR)) setResult(RESULT_OK, Intent().putExtra(EXTRA_DIR, dir.path))
+        // Recreated after the last video ended, while finding or counting down to the next folder: leaving then stops play.
+        if (saved?.getBoolean(S_ENDED) == true) {
+            finish()
+            return
+        }
         root = File(intent.getStringExtra(EXTRA_ROOT) ?: "")
         music = intent.getStringExtra(EXTRA_MODE) == MODE_MUSIC
         val all = !music && intent.getBooleanExtra(EXTRA_ALL, false)
@@ -145,34 +178,64 @@ class PlayerActivity : Activity() {
         ordered = !music && !all && !shuffled
         stopAfter = if (music) 0 else intent.getIntExtra(EXTRA_STOP_AFTER, 0)
         stopMinutes = if (music) 0 else intent.getIntExtra(EXTRA_STOP_MINUTES, 0)
-        screenOff = !music && intent.getBooleanExtra(EXTRA_SCREEN_OFF, false)
-        if (stopMinutes > 0) {
+        screenOff = !music && (saved?.getBoolean(S_SCREEN_OFF) ?: intent.getBooleanExtra(EXTRA_SCREEN_OFF, false))
+        if (saved != null) {
+            seed = saved.getLong(S_SEED)
+            finished = saved.getInt(S_FINISHED)
+            wantPlay = saved.getBoolean(S_WANT_PLAY, true)
+            deadline = saved.getLong(S_DEADLINE)
+            restorePath = saved.getString(S_FILE)
+            restoreIndex = saved.getInt(S_INDEX)
+            restorePos = saved.getLong(S_POS)
+            skipping = saved.getBoolean(S_SKIPPING)
+        } else {
+            seed = Random.nextLong()
             // Counted from the start, paused or not, like a bedtime timer.
-            val ms = stopMinutes * 60_000L
-            main.postDelayed(timeUp, ms)
-            stopAt = DateFormat.getTimeFormat(this).format(Date(System.currentTimeMillis() + ms))
+            deadline = StopTimer.deadline(stopMinutes, System.currentTimeMillis())
         }
-        Thread {
+        if (deadline > 0) {
+            stopAt = DateFormat.getTimeFormat(this).format(Date(deadline))
+            if (timeIsUp()) return
+        }
+        updateWake()
+        inBackground {
             val found = when {
                 all -> Media.allVideos(dir)
                 music -> Media.list(dir)?.songs
                 else -> Media.list(dir)?.videos
             }.orEmpty()
             main.post { if (!isFinishing && !isDestroyed) begin(found) }
-        }.start()
+        }
+    }
+
+    /** Runs [work] off the main thread; it's interrupted when the player closes. */
+    private fun inBackground(work: () -> Unit) {
+        job = Thread {
+            try {
+                work()
+            } catch (_: InterruptedException) {
+            }
+        }.apply { start() }
     }
 
     private fun begin(found: List<File>) {
-        files = found
+        if (timeIsUp()) return
+        files = Queue.order(found, shuffled, seed)
         if (files.isEmpty()) {
-            Toast.makeText(this, R.string.nothing_to_play, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (dir.isDirectory) R.string.nothing_to_play else R.string.drive_gone, Toast.LENGTH_LONG).show()
             finish()
             return
         }
-        var start = intent.getIntExtra(EXTRA_START, 0).coerceIn(0, files.size - 1)
-        if (shuffled) {
-            files = files.shuffled()
-            start = 0
+        val restoring = restorePath != null
+        val start = when {
+            restoring -> Queue.restoreIndex(files, restorePath, restoreIndex)
+            shuffled -> 0
+            else -> intent.getIntExtra(EXTRA_START, 0).coerceIn(0, files.size - 1)
+        }
+        val at = when {
+            restoring && files[start].path == restorePath -> restorePos
+            music -> 0L
+            else -> resume.position(files[start])
         }
 
         val renderers = DefaultRenderersFactory(this)
@@ -188,25 +251,33 @@ class PlayerActivity : Activity() {
             .setSeekForwardIncrementMs(SEEK_MS)
             .build()
 
-        video = findViewById(R.id.video)
         if (!music) video.player = player
         showScreen()
 
-        player.setMediaItems(items(files), start, if (music) 0L else resume.position(files[start]))
+        player.setMediaItems(items(files), start, at)
         current = start
-        if (ordered) resume.setNext(dir, files[start].name)
-        if (music && !shuffled) resume.setSong(dir, files[start].name)
+        markCurrent(files[start])
         player.repeatMode = if (music) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY) failuresInARow = 0
+                if (state == Player.STATE_READY) {
+                    failuresInARow = 0
+                    skipping = false
+                    pending?.let {
+                        pending = null
+                        markCurrent(it)
+                    }
+                }
                 if (state == Player.STATE_ENDED && !music) ended()
+                updateWake()
             }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = updateWake()
 
             // Music and screen-off videos keep the screen black: the overlay shows only when a key is pressed.
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 if (!music) moveTo(player.currentMediaItemIndex, finishedLast = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
-                else if (!shuffled) files.getOrNull(player.currentMediaItemIndex)?.let { resume.setSong(dir, it.name) }
+                else files.getOrNull(player.currentMediaItemIndex)?.let(::markCurrent)
                 // Only videos played to the end count toward the stop; skipped ones don't.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && stopAfter > 0 && ++finished >= stopAfter) {
                     player.pause()
@@ -220,7 +291,14 @@ class PlayerActivity : Activity() {
             override fun onIsPlayingChanged(isPlaying: Boolean) = refreshOverlay()
 
             override fun onPlayerError(error: PlaybackException) {
-                val bad = files.getOrNull(player.currentMediaItemIndex)?.name ?: ""
+                val file = files.getOrNull(player.currentMediaItemIndex)
+                // The drive was pulled out: stop here, rather than failing through the rest and moving Continue past them.
+                if (file != null && Media.unavailable(file)) {
+                    Toast.makeText(this@PlayerActivity, R.string.drive_gone, Toast.LENGTH_LONG).show()
+                    finish()
+                    return
+                }
+                val bad = file?.name ?: ""
                 failuresInARow++
                 if (failuresInARow >= files.size) {
                     Toast.makeText(this@PlayerActivity, R.string.cant_play_any, Toast.LENGTH_LONG).show()
@@ -229,17 +307,61 @@ class PlayerActivity : Activity() {
                 }
                 Toast.makeText(this@PlayerActivity, getString(R.string.cant_play, bad), Toast.LENGTH_SHORT).show()
                 if (player.hasNextMediaItem()) {
+                    skipping = true
                     player.seekToNextMediaItem()
                     player.prepare()
-                    player.play()
+                    // Not while away from the player, after a pause, or past the time stop.
+                    player.playWhenReady = mayPlay()
                 } else {
                     finish()
                 }
             }
         })
         player.prepare()
-        player.play()
+        // Loaded after leaving the player (or paused before Android recreated it): plays on return instead.
+        player.playWhenReady = mayPlay()
+        updateWake()
         showOverlay()
+    }
+
+    /** Whether play may start now; past the time stop, this ends play. */
+    private fun mayPlay(): Boolean = !timeIsUp() && StopTimer.mayPlay(visible, wantPlay, deadline, System.currentTimeMillis())
+
+    /**
+     * Ends play once the time stop's wall-clock deadline has passed, and returns true; otherwise waits for it again.
+     * Handler delays don't count deep sleep, so the posted callback alone can come late after the TV slept.
+     */
+    private fun timeIsUp(): Boolean {
+        if (deadline <= 0) return false
+        main.removeCallbacks(timeUp)
+        val left = StopTimer.left(deadline, System.currentTimeMillis())
+        if (left > 0) {
+            main.postDelayed(timeUp, left)
+            return false
+        }
+        if (!isFinishing) {
+            Toast.makeText(this, getString(R.string.stopped_after_min, stopMinutes), Toast.LENGTH_LONG).show()
+            finish()
+        }
+        return true
+    }
+
+    /** Points Continue (videos in order) or Play music (songs in order) at [f]; after a failed file, only once [f] plays. */
+    private fun markCurrent(f: File) {
+        if (skipping) {
+            pending = f
+            return
+        }
+        if (ordered) resume.setNext(dir, f.name)
+        if (music && !shuffled) resume.setSong(dir, f.name)
+    }
+
+    /** Keeps the screen on while loading, playing or counting down; paused, the TV may sleep as usual. */
+    private fun updateWake() {
+        val active = !::player.isInitialized || upNext != null || (player.playWhenReady &&
+            (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING))
+        if (active) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun items(files: List<File>) = files.map { f ->
@@ -295,6 +417,7 @@ class PlayerActivity : Activity() {
             upNext = next
             upNextAt = System.currentTimeMillis() + UP_NEXT_MS
             main.postDelayed(goNext, UP_NEXT_MS)
+            updateWake()
             showOverlay()
         }
     }
@@ -304,7 +427,7 @@ class PlayerActivity : Activity() {
         if (lookingForNext) return
         lookingForNext = true
         val from = dir
-        Thread {
+        inBackground {
             val found = Media.nextVideoFolder(root, from)?.let { (d, videos) ->
                 // Where that folder's in-order play stopped, if it was started before.
                 val at = resume.next(d)?.let { name -> videos.indexOfFirst { it.name == name } } ?: -1
@@ -314,7 +437,7 @@ class PlayerActivity : Activity() {
                 lookingForNext = false
                 if (!isFinishing && !isDestroyed) then(found)
             }
-        }.start()
+        }
     }
 
     private fun switchTo(next: UpNext) {
@@ -325,19 +448,28 @@ class PlayerActivity : Activity() {
         current = next.start
         failuresInARow = 0
         keepPlace = false
+        skipping = false
+        pending = null
         resume.setNext(dir, files[current].name)
         // The folder list opens on this folder when playing ends.
         setResult(RESULT_OK, Intent().putExtra(EXTRA_DIR, dir.path))
         player.setMediaItems(items(files), current, resume.position(files[current]))
         player.prepare()
-        player.play()
+        // Found after leaving the player: it starts on return instead.
+        player.playWhenReady = mayPlay()
+        updateWake()
         showOverlay()
     }
 
     override fun onStart() {
         super.onStart()
         visible = true
-        if (::player.isInitialized) player.play()
+        // Back after the TV slept past the time stop: the delayed callback may not have run yet.
+        if (timeIsUp()) return
+        if (::player.isInitialized) {
+            // Paused before leaving: stays paused.
+            if (wantPlay) play() else showOverlay()
+        }
         if (!music) main.postDelayed(saver, SAVE_MS)
     }
 
@@ -345,7 +477,10 @@ class PlayerActivity : Activity() {
         visible = false
         main.removeCallbacks(saver)
         // Left during the countdown: don't start the next folder unseen.
-        if (upNext != null) finish()
+        if (upNext != null) {
+            main.removeCallbacks(goNext)
+            finish()
+        }
         if (::player.isInitialized) {
             player.pause()
             remember()
@@ -356,6 +491,8 @@ class PlayerActivity : Activity() {
     /** Saves where the current video is, so it starts there next time. */
     private fun remember() {
         if (music || keepPlace || !::player.isInitialized || player.playbackState == Player.STATE_IDLE) return
+        // Not loaded yet (just skipped to, or the drive went away): keep the place saved before.
+        if (player.duration == C.TIME_UNSET) return
         val f = files.getOrNull(current) ?: return
         resume.save(f, player.currentPosition, player.duration)
     }
@@ -367,12 +504,41 @@ class PlayerActivity : Activity() {
         current = index
         keepPlace = false
         val f = files.getOrNull(index) ?: return
-        if (ordered) resume.setNext(dir, f.name)
+        markCurrent(f)
         val at = resume.position(f)
         if (at > 0) player.seekTo(at)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(S_DIR, dir.path)
+        outState.putLong(S_SEED, seed)
+        outState.putInt(S_FINISHED, finished)
+        outState.putLong(S_DEADLINE, deadline)
+        outState.putBoolean(S_SCREEN_OFF, screenOff)
+        outState.putBoolean(S_WANT_PLAY, wantPlay)
+        // A file after a failed one that hasn't played yet: Continue and Play music still wait for it.
+        outState.putBoolean(S_SKIPPING, skipping)
+        if (!::player.isInitialized) {
+            // Still loading: start where this was asked to, or where an earlier recreation left off.
+            restorePath?.let {
+                outState.putString(S_FILE, it)
+                outState.putInt(S_INDEX, restoreIndex)
+                outState.putLong(S_POS, restorePos)
+            }
+            return
+        }
+        outState.putBoolean(S_ENDED, upNext != null || player.playbackState == Player.STATE_ENDED)
+        val index = player.currentMediaItemIndex
+        files.getOrNull(index)?.let {
+            outState.putString(S_FILE, it.path)
+            outState.putInt(S_INDEX, index)
+            outState.putLong(S_POS, player.currentPosition)
+        }
+    }
+
     override fun onDestroy() {
+        job?.interrupt()
         main.removeCallbacksAndMessages(null)
         if (::player.isInitialized) player.release()
         super.onDestroy()
@@ -393,12 +559,17 @@ class PlayerActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (!::player.isInitialized || event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        // A held key repeats: seeking goes on, but toggles and track changes act once per press.
+        if (event.repeatCount > 0 && RemoteKeys.actsOnce(event.keyCode, music)) return true
         upNext?.let { next ->
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
                 KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY,
                 KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN,
-                KeyEvent.KEYCODE_MEDIA_NEXT -> switchTo(next)
+                KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    wantPlay = true
+                    switchTo(next)
+                }
                 KeyEvent.KEYCODE_MEDIA_STOP -> finish()
                 else -> return super.dispatchKeyEvent(event)
             }
@@ -407,9 +578,9 @@ class PlayerActivity : Activity() {
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK ->
-                if (player.playWhenReady) player.pause() else play()
+                if (player.playWhenReady) pause() else play()
             KeyEvent.KEYCODE_MEDIA_PLAY -> play()
-            KeyEvent.KEYCODE_MEDIA_PAUSE -> player.pause()
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> pause()
             KeyEvent.KEYCODE_DPAD_LEFT -> if (music) previous() else player.seekBack()
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (music) next() else player.seekForward()
             KeyEvent.KEYCODE_MEDIA_REWIND -> player.seekBack()
@@ -427,7 +598,14 @@ class PlayerActivity : Activity() {
         return true
     }
 
+    private fun pause() {
+        wantPlay = false
+        player.pause()
+    }
+
     private fun play() {
+        if (timeIsUp()) return
+        wantPlay = true
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
     }

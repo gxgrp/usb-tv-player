@@ -2,15 +2,18 @@ package cc.gaoxun.tvplayer
 
 import android.Manifest
 import android.app.Dialog
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -28,7 +31,12 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import java.io.File
-import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
     private class Entry(
@@ -59,7 +67,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var list: RecyclerView
     private val adapter = EntryAdapter()
 
-    private val io = Executors.newSingleThreadExecutor()
+    /** Lists folders and drives; two threads, so one stuck on a slow folder doesn't hold up the next. */
+    private val browse = worker(2)
+    /** Counts the videos for Shuffle all folders, apart from browsing, since a whole drive can take a while. */
+    private val counter = worker(1)
+    private var browseTask: Future<*>? = null
+    private var countTask: Future<*>? = null
     private val main = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("state", MODE_PRIVATE) }
     private val resume by lazy { Resume(this) }
@@ -70,6 +83,10 @@ class MainActivity : ComponentActivity() {
     private var dir: File? = null
     private var listing: Listing? = null
     private var loadId = 0
+    /** No file access yet: browsing starts once it's allowed, from the dialog or in Settings. */
+    private var waitingForAccess = false
+    /** The permission dialog is showing. */
+    private var asking = false
 
     private val startPlayer = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         // Playing went on into the next folder: show that one, where Continue now points.
@@ -83,6 +100,7 @@ class MainActivity : ComponentActivity() {
 
     private val mediaReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (waitingForAccess) return
             val current = dir
             if (current != null && !current.exists()) showDrives(autoOpen = false)
             else if (current == null) showDrives(autoOpen = intent.action == Intent.ACTION_MEDIA_MOUNTED)
@@ -126,7 +144,7 @@ class MainActivity : ComponentActivity() {
         showScreen()
         playMusic.setOnClickListener { play(PlayerActivity.MODE_MUSIC, listing?.let(::songIndex) ?: 0, shuffle = false) }
         shuffleMusic.setOnClickListener { play(PlayerActivity.MODE_MUSIC, 0, shuffle = true) }
-        allow.setOnClickListener { askAccess() }
+        allow.setOnClickListener { if (deniedForGood()) openSettings() else askAccess() }
         onBackPressedDispatcher.addCallback(this) { goBack() }
 
         val filter = IntentFilter().apply {
@@ -145,12 +163,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         unregisterReceiver(mediaReceiver)
-        io.shutdownNow()
+        loadId++
+        main.removeCallbacksAndMessages(null)
+        browse.shutdownNow()
+        counter.shutdownNow()
         super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
+        if (waitingForAccess) {
+            // Back from Settings, where access may have been allowed.
+            if (!asking) {
+                if (hasAccess()) accessGranted() else showNeedAccess()
+            }
+            return
+        }
         // A drive may have been removed while a video played.
         val current = dir
         if (current != null && !current.exists()) showDrives(autoOpen = false)
@@ -169,26 +197,88 @@ class MainActivity : ComponentActivity() {
 
     private fun hasAccess() = permissions().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
-    private fun askAccess() = requestPermissions(permissions(), 1)
+    private fun askAccess() {
+        waitingForAccess = true
+        // The system would deny it again without asking.
+        if (deniedForGood()) {
+            showNeedAccess()
+            return
+        }
+        if (asking) return
+        asking = true
+        requestPermissions(permissions(), 1)
+    }
+
+    /** Denied with "Don't ask again" (or twice on Android 11 and later): only Settings can allow it now. */
+    private fun deniedForGood() = prefs.getBoolean("askedAccess", false) && permissions().any {
+        checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED && !shouldShowRequestPermissionRationale(it)
+    }
 
     @Deprecated("Activity result API isn't worth a dependency for one request")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         @Suppress("DEPRECATION")
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (hasAccess()) {
-            allow.visibility = View.GONE
-            start()
-        } else {
-            title.text = getString(R.string.app_name)
-            subtitle.visibility = View.GONE
-            settings.visibility = View.GONE
-            actions.visibility = View.GONE
-            adapter.submit(emptyList())
-            message.text = getString(R.string.need_access)
-            message.visibility = View.VISIBLE
-            allow.visibility = View.VISIBLE
-            allow.requestFocus()
+        asking = false
+        // Empty when the request was interrupted rather than answered.
+        if (grantResults.isNotEmpty()) prefs.edit().putBoolean("askedAccess", true).apply()
+        if (hasAccess()) accessGranted() else showNeedAccess()
+    }
+
+    private fun accessGranted() {
+        if (!waitingForAccess) return
+        waitingForAccess = false
+        allow.visibility = View.GONE
+        showMessage(null)
+        start()
+    }
+
+    private fun showNeedAccess() {
+        val inSettings = deniedForGood()
+        title.text = getString(R.string.app_name)
+        subtitle.visibility = View.GONE
+        settings.visibility = View.GONE
+        actions.visibility = View.GONE
+        adapter.submit(emptyList())
+        showMessage(getString(if (inSettings) R.string.need_access_settings else R.string.need_access))
+        allow.setText(if (inSettings) R.string.open_settings else R.string.allow)
+        allow.visibility = View.VISIBLE
+        allow.requestFocus()
+    }
+
+    /** This app's page in Settings, or Settings itself where a TV has no such page. */
+    private fun openSettings() {
+        val app = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+        for (intent in listOf(app, Intent(Settings.ACTION_SETTINGS))) {
+            try {
+                startActivity(intent)
+                return
+            } catch (_: ActivityNotFoundException) {
+            } catch (_: SecurityException) {
+            }
         }
+    }
+
+    private fun worker(threads: Int) =
+        ThreadPoolExecutor(threads, threads, 5, TimeUnit.SECONDS, LinkedBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
+
+    private fun submit(pool: ExecutorService, task: () -> Unit): Future<*>? =
+        try {
+            pool.submit(Runnable { task() })
+        } catch (_: RejectedExecutionException) {
+            null
+        }
+
+    /** Loads a new folder or the drive list, dropping whatever the last one was still listing or counting. */
+    private fun load(task: () -> Unit) {
+        browseTask?.cancel(true)
+        countTask?.cancel(true)
+        countTask = null
+        browseTask = submit(browse, task)
+    }
+
+    /** Runs [block] on the main thread, unless the user has moved on from load [id] or the activity is gone. */
+    private fun deliver(id: Int, block: () -> Unit) {
+        main.post { if (id == loadId && !isDestroyed) block() }
     }
 
     /** Opens the last folder played if it's still there, else the drive list. */
@@ -206,14 +296,13 @@ class MainActivity : ComponentActivity() {
         dir = null
         listing = null
         val id = ++loadId
-        io.execute {
+        load {
             val drives = Drives.list(this)
-            main.post {
-                if (id != loadId) return@post
+            deliver(id) {
                 val usb = drives.filter { it.removable }
                 if (autoOpen && usb.size == 1) {
                     open(usb[0].dir, usb[0].dir, usb[0].name)
-                    return@post
+                    return@deliver
                 }
                 title.text = getString(R.string.drives)
                 subtitle.visibility = View.GONE
@@ -244,22 +333,16 @@ class MainActivity : ComponentActivity() {
         listing = null
         val id = ++loadId
         updateHeader(driveRoot, folder, driveName, null)
-        io.execute {
+        load {
             val l = Media.list(folder)
-            // Counted after the list shows, since a whole drive can take a while.
-            if (l != null && l.folders.isNotEmpty()) io.execute {
-                val all = Media.allVideos(folder).size
-                main.post { if (id == loadId) showShuffleAll(all, l) }
-            }
-            main.post {
-                if (id != loadId) return@post
+            deliver(id) {
                 listing = l
                 if (l == null) {
                     settings.visibility = View.GONE
                     actions.visibility = View.GONE
                     adapter.submit(emptyList())
                     showMessage(getString(R.string.cant_read))
-                    return@post
+                    return@deliver
                 }
                 updateHeader(driveRoot, folder, driveName, l)
                 val entries = buildEntries(l)
@@ -277,6 +360,11 @@ class MainActivity : ComponentActivity() {
                 shuffleMusic.visibility = if (l.songs.size > 1) View.VISIBLE else View.GONE
                 actions.visibility = if (l.videos.isEmpty() && l.songs.isEmpty()) View.GONE else View.VISIBLE
                 actions.scrollTo(0, 0)
+                // Counted after the list shows; dropped as soon as another folder opens.
+                if (l.folders.isNotEmpty()) countTask = submit(counter) {
+                    val all = Media.allVideos(folder).size
+                    deliver(id) { showShuffleAll(all, l) }
+                }
 
                 val at = focus?.let { f -> entries.indexOfFirst { it.file == f } } ?: -1
                 when {

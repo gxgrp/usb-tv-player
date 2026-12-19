@@ -29,12 +29,13 @@ object Media {
         return Listing(folders.sortedWith(byName), videos.sortedWith(byName), songs.sortedWith(byName))
     }
 
-    /** Videos in this folder and all folders inside it, at most [limit]. */
+    /** Videos in this folder and all folders inside it, at most [limit]; throws [InterruptedException] once the thread is interrupted. */
     fun allVideos(dir: File, limit: Int = 50_000): List<File> {
         val out = ArrayList<File>()
         val seen = HashSet<String>()
         val pending = ArrayDeque(listOf(dir))
         while (pending.isNotEmpty() && out.size < limit) {
+            checkInterrupted()
             val d = pending.removeFirst()
             if (!seen.add(runCatching { d.canonicalPath }.getOrDefault(d.path))) continue
             val l = list(d) ?: continue
@@ -50,7 +51,19 @@ object Media {
         val siblings = dir.parentFile?.let(::list)?.folders ?: return null
         return siblings.asSequence()
             .filter { byName.compare(it, dir) > 0 }
-            .firstNotNullOfOrNull { f -> list(f)?.videos?.takeIf { it.isNotEmpty() }?.let { f to it } }
+            .firstNotNullOfOrNull { f -> checkInterrupted(); list(f)?.videos?.takeIf { it.isNotEmpty() }?.let { f to it } }
+    }
+
+    /** True when [f] went away with its folder (a drive pulled out), rather than being one missing or bad file. */
+    fun unavailable(f: File): Boolean {
+        if (f.exists()) return false
+        val siblings = f.parentFile?.list() ?: return true
+        // A removed drive can leave its mount point behind, empty.
+        return siblings.isEmpty()
+    }
+
+    private fun checkInterrupted() {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
     }
 
     val byName: Comparator<File> = Comparator { a, b -> naturalCompare(a.name, b.name) }

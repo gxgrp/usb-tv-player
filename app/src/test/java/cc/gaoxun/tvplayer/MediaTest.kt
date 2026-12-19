@@ -1,0 +1,62 @@
+package cc.gaoxun.tvplayer
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class MediaTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun file(path: String) = File(tmp.root, path).apply { parentFile!!.mkdirs(); writeText("x") }
+
+    @Test fun allVideosLooksInsideFolders() {
+        file("a.mp4")
+        file("s1/b.mkv")
+        file("s1/deep/c.avi")
+        file("s1/song.mp3")
+        assertEquals(setOf("a.mp4", "b.mkv", "c.avi"), Media.allVideos(tmp.root).map { it.name }.toSet())
+        assertEquals(2, Media.allVideos(tmp.root, limit = 2).size)
+    }
+
+    @Test fun allVideosStopsOnceInterrupted() {
+        file("s1/b.mkv")
+        Thread.currentThread().interrupt()
+        try {
+            assertThrows(InterruptedException::class.java) { Media.allVideos(tmp.root) }
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    @Test fun nextVideoFolderStopsOnceInterrupted() {
+        file("Season 1/a.mp4")
+        file("Season 2/b.mp4")
+        assertEquals("Season 2", Media.nextVideoFolder(tmp.root, File(tmp.root, "Season 1"))?.first?.name)
+        Thread.currentThread().interrupt()
+        try {
+            assertThrows(InterruptedException::class.java) { Media.nextVideoFolder(tmp.root, File(tmp.root, "Season 1")) }
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    @Test fun oneMissingFileIsNotARemovedDrive() {
+        val kept = file("show/1.mp4")
+        file("show/2.mp4")
+        assertFalse(Media.unavailable(kept))
+        assertFalse(Media.unavailable(File(tmp.root, "show/gone.mp4")))
+    }
+
+    @Test fun removedDriveIsUnavailable() {
+        // The folder went with the drive.
+        assertTrue(Media.unavailable(File(tmp.root, "drive/show/1.mp4")))
+        // The mount point stayed behind, empty.
+        val mount = tmp.newFolder("mnt")
+        assertTrue(Media.unavailable(File(mount, "1.mp4")))
+    }
+}

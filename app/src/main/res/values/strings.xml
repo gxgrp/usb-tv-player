@@ -8,6 +8,8 @@
     <string name="cant_read">Can\'t open this folder.</string>
     <string name="need_access">USB Player needs access to your files to play them.</string>
     <string name="allow">Allow access</string>
+    <string name="need_access_settings">To play files, allow USB Player access in Settings › Apps › USB Player › Permissions.</string>
+    <string name="open_settings">Open settings</string>
     <string name="continue_video">Continue: %s</string>
     <string name="play_videos">Play videos (%d)</string>
     <string name="shuffle_videos">Shuffle videos</string>
@@ -56,6 +58,7 @@
     <string name="up_next_info">Plays in %d s · OK to play now · Back to stop</string>
     <string name="nothing_to_play">Nothing to play in this folder.</string>
     <string name="cant_play">Can\'t play: %s</string>
+    <string name="drive_gone">The USB drive was removed or can\'t be read.</string>
     <string name="cant_play_any">Can\'t play any file in this folder.</string>
     <string name="video_n">Video %1$d of %2$d</string>
     <string name="song_n">Song %1$d of %2$d</string>

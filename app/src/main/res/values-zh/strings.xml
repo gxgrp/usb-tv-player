@@ -8,6 +8,8 @@
     <string name="cant_read">无法打开此文件夹。</string>
     <string name="need_access">U盘播放器需要读取文件的权限才能播放。</string>
     <string name="allow">允许访问</string>
+    <string name="need_access_settings">请在 设置 › 应用 › U盘播放器 › 权限 中允许访问，才能播放文件。</string>
+    <string name="open_settings">打开设置</string>
     <string name="continue_video">继续：%s</string>
     <string name="play_videos">播放视频（%d）</string>
     <string name="shuffle_videos">随机播放视频</string>
@@ -50,6 +52,7 @@
     <string name="up_next_info">%d 秒后播放 · 按确定立即播放 · 按返回停止</string>
     <string name="nothing_to_play">此文件夹中没有可播放的内容。</string>
     <string name="cant_play">无法播放：%s</string>
+    <string name="drive_gone">U盘已拔出或无法读取。</string>
     <string name="cant_play_any">此文件夹中的文件都无法播放。</string>
     <string name="video_n">视频 %1$d/%2$d</string>
     <string name="song_n">歌曲 %1$d/%2$d</string>
