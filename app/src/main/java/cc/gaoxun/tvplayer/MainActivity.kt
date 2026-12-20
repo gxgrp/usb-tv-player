@@ -1,6 +1,7 @@
 package cc.gaoxun.tvplayer
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
@@ -65,6 +66,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var message: TextView
     private lateinit var allow: Button
     private lateinit var list: RecyclerView
+    private lateinit var panel: SidePanel
     private val adapter = EntryAdapter()
 
     /** Lists folders and drives; two threads, so one stuck on a slow folder doesn't hold up the next. */
@@ -127,6 +129,7 @@ class MainActivity : ComponentActivity() {
         list = findViewById(R.id.list)
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = adapter
+        panel = SidePanel(this, findViewById<ViewGroup>(android.R.id.content))
 
         continueVideos.setOnClickListener {
             val l = listing ?: return@setOnClickListener
@@ -182,11 +185,12 @@ class MainActivity : ComponentActivity() {
         // A drive may have been removed while a video played.
         val current = dir
         if (current != null && !current.exists()) showDrives(autoOpen = false)
-        // Back from playing: where to continue may have moved, and Menu may have switched the screen.
+        // Back from playing: where to continue may have moved, and the Menu panel may have changed the screen or the stop.
         else listing?.let {
             showContinue(it)
             showMusic(it)
             showScreen()
+            showStopAfter()
             adapter.submit(buildEntries(it), resetScroll = false)
         }
     }
@@ -517,6 +521,37 @@ class MainActivity : ComponentActivity() {
             if (off) R.drawable.ic_screen_off else R.drawable.ic_screen_on, 0, 0, 0
         )
         screen.setBackgroundResource(if (off) R.drawable.chip_active_bg else R.drawable.chip_bg)
+    }
+
+    // Activity's own method; androidx.core only marks its copy restricted.
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (panel.handleKey(event)) return true
+        if (event.keyCode == KeyEvent.KEYCODE_MENU && !waitingForAccess) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) openPanel()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** The Menu panel: the same Screen and Stop after settings as the buttons at the top. */
+    private fun openPanel() {
+        panel.show(listOf(
+            SidePanel.Row(
+                { if (screenOff()) R.drawable.ic_screen_off else R.drawable.ic_screen_on }, getString(R.string.panel_screen),
+                { getString(if (screenOff()) R.string.value_off else R.string.value_on) }
+            ) {
+                prefs.edit().putBoolean("screenOff", !screenOff()).apply()
+                showScreen()
+            },
+            SidePanel.Row({ R.drawable.ic_timer }, getString(R.string.panel_stop),
+                { SidePanel.stopValue(this, stopAfterCount(), stopMinutes()) }
+            ) { by ->
+                val (n, min) = StopTimer.step(stopAfterCount() to stopMinutes(), by)
+                prefs.edit().putInt("stopAfter", n).putInt("stopMinutes", min).apply()
+                showStopAfter()
+            }
+        ))
     }
 
     private fun chooseStop() {

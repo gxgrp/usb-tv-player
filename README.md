@@ -26,8 +26,16 @@ Remote keys while playing:
 | Left / Right | Back / forward 10 s | Previous / next song |
 | Up, Channel +, ⏮ | Start of the video; again for the previous video | Previous song |
 | Down, Channel -, ⏭ | Next video; on the last one in name order, the next folder | Next song |
-| Menu | Screen off / on (changes the folder's Screen button too) | |
+| Menu | Options panel | Options panel |
 | Back | Back to the folder | Back to the folder |
+
+Menu opens an options panel on the left, in a folder or while playing. Up / Down pick a row, OK or Left / Right change it, Back or Menu close it; it closes by itself after 10 s without a key.
+
+- **Screen**: on or off, as the folder's Screen button. Videos only.
+- **Auto stop**: as the folder's Stop after button. While playing, it counts from when you change it. Videos only.
+- **Shuffle**: while playing, shuffles the rest of the folder after the file playing, or puts it back in name order. The file playing carries on.
+
+Screen and Auto stop changed while playing are kept for next time, as the folder's buttons.
 
 The app shows Chinese (U盘播放器) when the TV is set to Chinese, English otherwise.
 

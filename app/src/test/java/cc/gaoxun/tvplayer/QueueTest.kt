@@ -23,6 +23,15 @@ class QueueTest {
         assertEquals(playing, after[Queue.restoreIndex(after, playing.path, 17)])
     }
 
+    @Test fun shuffleTurnedOnKeepsThePlayingFileFirst() {
+        val playing = files[20]
+        val order = Queue.order(files, shuffle = true, seed = 5, first = playing)
+        assertEquals(playing, order[0])
+        assertEquals(files.toSet(), order.toSet())
+        assertEquals(order, Queue.order(files, shuffle = true, seed = 5, first = File(playing.path)))
+        assertSame(files, Queue.order(files, shuffle = false, seed = 5, first = playing))
+    }
+
     @Test fun findsTheFileWhereverItMoved() {
         val fewer = files.drop(5)
         assertEquals(15, Queue.restoreIndex(fewer, "/usb/show/21.mp4", 20))

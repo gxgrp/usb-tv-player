@@ -9,6 +9,7 @@ import android.os.Looper
 import android.text.format.DateFormat
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -65,6 +66,10 @@ class PlayerActivity : Activity() {
         private const val S_WANT_PLAY = "wantPlay"
         private const val S_ENDED = "ended"
         private const val S_SKIPPING = "skipping"
+        private const val S_SHUFFLED = "shuffled"
+        private const val S_FIRST = "first"
+        private const val S_STOP_AFTER = "stopAfter"
+        private const val S_STOP_MINUTES = "stopMinutes"
     }
 
     /** Videos of the folder that in-order play goes on to, from [start]. */
@@ -81,10 +86,17 @@ class PlayerActivity : Activity() {
     private lateinit var timeView: TextView
     private lateinit var hints: TextView
     private lateinit var progress: ProgressBar
+    private lateinit var panel: SidePanel
     private var music = false
     /** Videos play with a black screen, sound only, as music does. */
     private var screenOff = false
     private var files: List<File> = emptyList()
+    /** The files in name order, which [files] is when not shuffled. */
+    private var base: List<File> = emptyList()
+    /** Shuffle switched on from the panel: the file playing then stays first, the rest shuffled after it. */
+    private var first: File? = null
+    /** Playing the videos of this folder and every folder inside it. */
+    private var all = false
     private var failuresInARow = 0
     private var stopAfter = 0
     private var finished = 0
@@ -159,6 +171,7 @@ class PlayerActivity : Activity() {
         hints = findViewById(R.id.hints)
         progress = findViewById(R.id.progress)
         video = findViewById(R.id.video)
+        panel = SidePanel(this, findViewById<ViewGroup>(android.R.id.content)) { dim() }
         hideSystemBars()
 
         resume = Resume(this)
@@ -173,11 +186,13 @@ class PlayerActivity : Activity() {
         }
         root = File(intent.getStringExtra(EXTRA_ROOT) ?: "")
         music = intent.getStringExtra(EXTRA_MODE) == MODE_MUSIC
-        val all = !music && intent.getBooleanExtra(EXTRA_ALL, false)
-        shuffled = intent.getBooleanExtra(EXTRA_SHUFFLE, false)
+        all = !music && intent.getBooleanExtra(EXTRA_ALL, false)
+        // The panel may have changed shuffle and the stop since the player started.
+        shuffled = saved?.getBoolean(S_SHUFFLED) ?: intent.getBooleanExtra(EXTRA_SHUFFLE, false)
+        first = saved?.getString(S_FIRST)?.let(::File)
         ordered = !music && !all && !shuffled
-        stopAfter = if (music) 0 else intent.getIntExtra(EXTRA_STOP_AFTER, 0)
-        stopMinutes = if (music) 0 else intent.getIntExtra(EXTRA_STOP_MINUTES, 0)
+        stopAfter = if (music) 0 else saved?.getInt(S_STOP_AFTER) ?: intent.getIntExtra(EXTRA_STOP_AFTER, 0)
+        stopMinutes = if (music) 0 else saved?.getInt(S_STOP_MINUTES) ?: intent.getIntExtra(EXTRA_STOP_MINUTES, 0)
         screenOff = !music && (saved?.getBoolean(S_SCREEN_OFF) ?: intent.getBooleanExtra(EXTRA_SCREEN_OFF, false))
         if (saved != null) {
             seed = saved.getLong(S_SEED)
@@ -220,7 +235,8 @@ class PlayerActivity : Activity() {
 
     private fun begin(found: List<File>) {
         if (timeIsUp()) return
-        files = Queue.order(found, shuffled, seed)
+        base = found
+        files = Queue.order(found, shuffled, seed, first)
         if (files.isEmpty()) {
             Toast.makeText(this, if (dir.isDirectory) R.string.nothing_to_play else R.string.drive_gone, Toast.LENGTH_LONG).show()
             finish()
@@ -376,16 +392,76 @@ class PlayerActivity : Activity() {
         val dark = music || screenOff
         video.visibility = if (dark) View.GONE else View.VISIBLE
         if (dark) pauseBadge.visibility = View.GONE
-        // Dims the panel where the TV allows it; elsewhere the screen is just black.
-        window.attributes = window.attributes.apply {
-            screenBrightness = if (dark) 0f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        }
+        dim()
         if (!music) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, screenOff)
             .build()
     }
 
-    /** Menu while a video plays: the picture off or back on, kept for the next time as the folder's Screen button. */
+    /** Dims the backlight where the TV allows it while the screen is black, but not while the Menu panel is open. */
+    private fun dim() {
+        val dark = (music || screenOff) && !panel.isOpen
+        window.attributes = window.attributes.apply {
+            screenBrightness = if (dark) 0f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+    }
+
+    /** The Menu panel: the picture on or off and the stop for videos, and shuffle. */
+    private fun openPanel() {
+        val rows = ArrayList<SidePanel.Row>()
+        if (!music) {
+            rows += SidePanel.Row(
+                { if (screenOff) R.drawable.ic_screen_off else R.drawable.ic_screen_on }, getString(R.string.panel_screen),
+                { getString(if (screenOff) R.string.value_off else R.string.value_on) }
+            ) { toggleScreen() }
+            rows += SidePanel.Row({ R.drawable.ic_timer }, getString(R.string.panel_stop),
+                { SidePanel.stopValue(this, stopAfter, stopMinutes) }
+            ) { by -> setStop(StopTimer.step(stopAfter to stopMinutes, by)) }
+        }
+        if (base.size > 1) rows += SidePanel.Row({ R.drawable.ic_shuffle }, getString(R.string.panel_shuffle),
+            { getString(if (shuffled) R.string.value_on else R.string.value_off) }
+        ) { setShuffle(!shuffled) }
+        panel.show(rows)
+    }
+
+    /** A new stop, counted from now; kept for the next time as the folder's Stop after button. */
+    private fun setStop(choice: Pair<Int, Int>) {
+        stopAfter = choice.first
+        stopMinutes = choice.second
+        finished = 0
+        deadline = StopTimer.deadline(stopMinutes, System.currentTimeMillis())
+        main.removeCallbacks(timeUp)
+        if (deadline > 0) {
+            stopAt = DateFormat.getTimeFormat(this).format(Date(deadline))
+            timeIsUp()
+        }
+        getSharedPreferences("state", MODE_PRIVATE).edit().putInt("stopAfter", stopAfter).putInt("stopMinutes", stopMinutes).apply()
+        if (overlayShown) updateOverlay()
+    }
+
+    /** Shuffles the rest after the file playing, or puts all back in name order, without interrupting the file playing. */
+    private fun setShuffle(on: Boolean) {
+        val index = player.currentMediaItemIndex
+        val playing = files.getOrNull(index) ?: return
+        if (on) seed = Random.nextLong()
+        first = if (on) playing else null
+        val order = Queue.order(base, on, seed, first)
+        val at = order.indexOf(playing)
+        if (at < 0) return
+        shuffled = on
+        ordered = !music && !all && !on
+        files = order
+        current = at
+        player.removeMediaItems(index + 1, player.mediaItemCount)
+        player.removeMediaItems(0, index)
+        player.addMediaItems(0, items(order.subList(0, at)))
+        player.addMediaItems(items(order.subList(at + 1, order.size)))
+        // Back in name order, Continue and Play music follow this file again.
+        markCurrent(playing)
+        if (overlayShown) updateOverlay()
+    }
+
+    /** The picture off or back on, kept for the next time as the folder's Screen button. */
     private fun toggleScreen() {
         screenOff = !screenOff
         getSharedPreferences("state", MODE_PRIVATE).edit().putBoolean("screenOff", screenOff).apply()
@@ -399,6 +475,7 @@ class PlayerActivity : Activity() {
 
     /** The last video played to the end: in order, the next folder follows; otherwise back to the folder. */
     private fun ended() {
+        panel.hide()
         files.getOrNull(current)?.let(resume::clear)
         if (!ordered) {
             finish()
@@ -445,6 +522,7 @@ class PlayerActivity : Activity() {
         upNext = null
         dir = next.dir
         files = next.videos
+        base = next.videos
         current = next.start
         failuresInARow = 0
         keepPlace = false
@@ -519,6 +597,10 @@ class PlayerActivity : Activity() {
         outState.putBoolean(S_WANT_PLAY, wantPlay)
         // A file after a failed one that hasn't played yet: Continue and Play music still wait for it.
         outState.putBoolean(S_SKIPPING, skipping)
+        outState.putBoolean(S_SHUFFLED, shuffled)
+        outState.putString(S_FIRST, first?.path)
+        outState.putInt(S_STOP_AFTER, stopAfter)
+        outState.putInt(S_STOP_MINUTES, stopMinutes)
         if (!::player.isInitialized) {
             // Still loading: start where this was asked to, or where an earlier recreation left off.
             restorePath?.let {
@@ -558,6 +640,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (panel.handleKey(event)) return true
         if (!::player.isInitialized || event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         // A held key repeats: seeking goes on, but toggles and track changes act once per press.
         if (event.repeatCount > 0 && RemoteKeys.actsOnce(event.keyCode, music)) return true
@@ -590,7 +673,7 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN,
             KeyEvent.KEYCODE_MEDIA_NEXT -> next()
             KeyEvent.KEYCODE_MEDIA_STOP -> finish()
-            KeyEvent.KEYCODE_MENU -> if (!music) toggleScreen()
+            KeyEvent.KEYCODE_MENU -> openPanel()
             KeyEvent.KEYCODE_INFO -> Unit
             else -> return super.dispatchKeyEvent(event)
         }

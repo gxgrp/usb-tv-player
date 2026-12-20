@@ -63,6 +63,13 @@
     <string name="video_n">Video %1$d of %2$d</string>
     <string name="song_n">Song %1$d of %2$d</string>
     <string name="paused">Paused</string>
-    <string name="hint_video">OK Play · ◀▶ ±10s · ▲▼ Prev/Next · Menu Screen · Back Exit</string>
-    <string name="hint_music">OK Play · ◀▶ Prev/Next · Back Exit</string>
+    <string name="hint_video">OK Play · ◀▶ ±10s · ▲▼ Prev/Next · Menu Options · Back Exit</string>
+    <string name="hint_music">OK Play · ◀▶ Prev/Next · Menu Options · Back Exit</string>
+    <string name="panel_title">Options</string>
+    <string name="panel_screen">Screen</string>
+    <string name="panel_stop">Auto stop</string>
+    <string name="panel_shuffle">Shuffle</string>
+    <string name="value_on">On</string>
+    <string name="value_off">Off</string>
+    <string name="panel_hint">◀ ▶ Change · Back Close</string>
 </resources>

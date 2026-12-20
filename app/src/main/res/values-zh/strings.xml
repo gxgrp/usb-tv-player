@@ -57,6 +57,13 @@
     <string name="video_n">视频 %1$d/%2$d</string>
     <string name="song_n">歌曲 %1$d/%2$d</string>
     <string name="paused">已暂停</string>
-    <string name="hint_video">确定 播放 · 左右 ±10秒 · 上下 切集 · 菜单 亮/黑屏 · 返回 退出</string>
-    <string name="hint_music">确定 播放 · 左右 切歌 · 返回 退出</string>
+    <string name="hint_video">确定 播放 · 左右 ±10秒 · 上下 切集 · 菜单 选项 · 返回 退出</string>
+    <string name="hint_music">确定 播放 · 左右 切歌 · 菜单 选项 · 返回 退出</string>
+    <string name="panel_title">选项</string>
+    <string name="panel_screen">屏幕</string>
+    <string name="panel_stop">自动停止</string>
+    <string name="panel_shuffle">随机播放</string>
+    <string name="value_on">开</string>
+    <string name="value_off">关</string>
+    <string name="panel_hint">左右 更改 · 返回 关闭</string>
 </resources>

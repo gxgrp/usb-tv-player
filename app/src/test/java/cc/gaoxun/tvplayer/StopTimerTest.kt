@@ -34,4 +34,12 @@ class StopTimerTest {
         assertFalse(StopTimer.mayPlay(visible = false, wantPlay = true, deadline = deadline, now = now))
         assertFalse(StopTimer.mayPlay(visible = true, wantPlay = false, deadline = deadline, now = now))
     }
+
+    @Test fun stepsThroughTheChoicesAndWraps() {
+        assertEquals(1 to 0, StopTimer.step(0 to 0, 1))
+        assertEquals(0 to 15, StopTimer.step(10 to 0, 1))
+        assertEquals(0 to 0, StopTimer.step(0 to 120, 1))
+        assertEquals(0 to 120, StopTimer.step(0 to 0, -1))
+        assertEquals(1 to 0, StopTimer.step(7 to 33, 1))
+    }
 }
