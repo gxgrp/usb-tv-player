@@ -89,10 +89,17 @@ class MainActivity : ComponentActivity() {
     private var waitingForAccess = false
     /** The permission dialog is showing. */
     private var asking = false
+    /** Screen-off is a session choice; it resets to screen-on when the app is recreated. */
+    private var screenIsOff = false
 
     private val startPlayer = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data ?: return@registerForActivityResult
+        if (data.hasExtra(PlayerActivity.EXTRA_SCREEN_OFF)) {
+            screenIsOff = data.getBooleanExtra(PlayerActivity.EXTRA_SCREEN_OFF, false)
+            showScreen()
+        }
         // Playing went on into the next folder: show that one, where Continue now points.
-        val moved = result.data?.getStringExtra(PlayerActivity.EXTRA_DIR)?.let(::File) ?: return@registerForActivityResult
+        val moved = data.getStringExtra(PlayerActivity.EXTRA_DIR)?.let(::File) ?: return@registerForActivityResult
         val r = root ?: return@registerForActivityResult
         if (moved != dir && moved.isDirectory) {
             prefs.edit().putString("dir", moved.path).apply()
@@ -141,7 +148,7 @@ class MainActivity : ComponentActivity() {
         stopAfter.setOnClickListener { chooseStop() }
         showStopAfter()
         screen.setOnClickListener {
-            prefs.edit().putBoolean("screenOff", !screenOff()).apply()
+            screenIsOff = !screenIsOff
             showScreen()
         }
         showScreen()
@@ -512,7 +519,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Videos play with a black screen, sound only. */
-    private fun screenOff() = prefs.getBoolean("screenOff", false)
+    private fun screenOff() = screenIsOff
 
     private fun showScreen() {
         val off = screenOff()
@@ -541,7 +548,7 @@ class MainActivity : ComponentActivity() {
                 { if (screenOff()) R.drawable.ic_screen_off else R.drawable.ic_screen_on }, getString(R.string.panel_screen),
                 { getString(if (screenOff()) R.string.value_off else R.string.value_on) }
             ) {
-                prefs.edit().putBoolean("screenOff", !screenOff()).apply()
+                screenIsOff = !screenIsOff
                 showScreen()
             },
             SidePanel.Row({ R.drawable.ic_timer }, getString(R.string.panel_stop),

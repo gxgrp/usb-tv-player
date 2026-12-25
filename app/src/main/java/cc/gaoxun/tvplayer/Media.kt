@@ -14,8 +14,11 @@ object Media {
 
     /** Null if the folder can't be read. Hidden entries (".x", macOS "._x") are skipped. */
     fun list(dir: File): Listing? {
-        val all = dir.listFiles() ?: return null
-        val visible = all.filter { !it.name.startsWith(".") && !it.isHidden }
+        val visible = try {
+            dir.listFiles()?.filter { !it.name.startsWith(".") && !it.isHidden } ?: return null
+        } catch (_: SecurityException) {
+            return null
+        }
         val folders = ArrayList<File>()
         val videos = ArrayList<File>()
         val songs = ArrayList<File>()
@@ -56,10 +59,16 @@ object Media {
 
     /** True when [f] went away with its folder (a drive pulled out), rather than being one missing or bad file. */
     fun unavailable(f: File): Boolean {
-        if (f.exists()) return false
-        val siblings = f.parentFile?.list() ?: return true
-        // A removed drive can leave its mount point behind, empty.
-        return siblings.isEmpty()
+        return try {
+            if (f.exists()) false
+            else {
+                val siblings = f.parentFile?.list() ?: return true
+                // A removed drive can leave its mount point behind, empty.
+                siblings.isEmpty()
+            }
+        } catch (_: SecurityException) {
+            true
+        }
     }
 
     private fun checkInterrupted() {

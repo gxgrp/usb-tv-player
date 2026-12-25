@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.format.DateFormat
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -47,6 +48,7 @@ class PlayerActivity : Activity() {
         const val EXTRA_SCREEN_OFF = "screenOff"
         const val MODE_VIDEO = "video"
         const val MODE_MUSIC = "music"
+        private const val TAG = "USBPlayer"
         private const val SEEK_MS = 10_000L
         private const val OVERLAY_MS = 4_000L
         private const val SAVE_MS = 15_000L
@@ -116,6 +118,8 @@ class PlayerActivity : Activity() {
     /** Skipped past a file that failed: Continue and Play music point at the next one only once it plays. */
     private var skipping = false
     private var pending: File? = null
+    /** A transient read error gets one more attempt before the file is skipped. */
+    private var retriedReadPath: String? = null
     private var job: Thread? = null
 
     private val timeUp = Runnable { timeIsUp() }
@@ -194,6 +198,7 @@ class PlayerActivity : Activity() {
         stopAfter = if (music) 0 else saved?.getInt(S_STOP_AFTER) ?: intent.getIntExtra(EXTRA_STOP_AFTER, 0)
         stopMinutes = if (music) 0 else saved?.getInt(S_STOP_MINUTES) ?: intent.getIntExtra(EXTRA_STOP_MINUTES, 0)
         screenOff = !music && (saved?.getBoolean(S_SCREEN_OFF) ?: intent.getBooleanExtra(EXTRA_SCREEN_OFF, false))
+        reportScreenSetting()
         if (saved != null) {
             seed = saved.getLong(S_SEED)
             finished = saved.getInt(S_FINISHED)
@@ -213,22 +218,35 @@ class PlayerActivity : Activity() {
             if (timeIsUp()) return
         }
         updateWake()
-        inBackground {
+        inBackground(work = {
             val found = when {
-                all -> Media.allVideos(dir)
+                all -> if (Media.list(dir) == null) null else Media.allVideos(dir)
                 music -> Media.list(dir)?.songs
                 else -> Media.list(dir)?.videos
-            }.orEmpty()
-            main.post { if (!isFinishing && !isDestroyed) begin(found) }
-        }
+            }
+            main.post {
+                if (!isFinishing && !isDestroyed) {
+                    if (found == null) {
+                        Toast.makeText(this, R.string.cant_read, Toast.LENGTH_LONG).show()
+                        finish()
+                    } else begin(found)
+                }
+            }
+        }, onError = {
+            Toast.makeText(this, R.string.drive_gone, Toast.LENGTH_LONG).show()
+            finish()
+        })
     }
 
     /** Runs [work] off the main thread; it's interrupted when the player closes. */
-    private fun inBackground(work: () -> Unit) {
+    private fun inBackground(work: () -> Unit, onError: () -> Unit) {
         job = Thread {
             try {
                 work()
             } catch (_: InterruptedException) {
+            } catch (error: Exception) {
+                Log.e(TAG, "Background playback task failed", error)
+                main.post { if (!isFinishing && !isDestroyed) onError() }
             }
         }.apply { start() }
     }
@@ -263,6 +281,7 @@ class PlayerActivity : Activity() {
             .build()
         player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(attributes, true)
+            .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(SEEK_MS)
             .setSeekForwardIncrementMs(SEEK_MS)
             .build()
@@ -279,6 +298,7 @@ class PlayerActivity : Activity() {
                 if (state == Player.STATE_READY) {
                     failuresInARow = 0
                     skipping = false
+                    retriedReadPath = null
                     pending?.let {
                         pending = null
                         markCurrent(it)
@@ -308,12 +328,23 @@ class PlayerActivity : Activity() {
 
             override fun onPlayerError(error: PlaybackException) {
                 val file = files.getOrNull(player.currentMediaItemIndex)
+                Log.w(TAG, "Playback failed for ${file?.name}: ${error.errorCodeName}", error)
                 // The drive was pulled out: stop here, rather than failing through the rest and moving Continue past them.
                 if (file != null && Media.unavailable(file)) {
                     Toast.makeText(this@PlayerActivity, R.string.drive_gone, Toast.LENGTH_LONG).show()
                     finish()
                     return
                 }
+                // A USB read can fail briefly while the file remains present. Try that file once before skipping it.
+                if (file != null && file.exists() &&
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED && retriedReadPath != file.path
+                ) {
+                    retriedReadPath = file.path
+                    player.prepare()
+                    player.playWhenReady = mayPlay()
+                    return
+                }
+                if (retriedReadPath == file?.path) retriedReadPath = null
                 val bad = file?.name ?: ""
                 failuresInARow++
                 if (failuresInARow >= files.size) {
@@ -461,11 +492,18 @@ class PlayerActivity : Activity() {
         if (overlayShown) updateOverlay()
     }
 
-    /** The picture off or back on, kept for the next time as the folder's Screen button. */
+    /** The picture off or back on for this app session. */
     private fun toggleScreen() {
         screenOff = !screenOff
-        getSharedPreferences("state", MODE_PRIVATE).edit().putBoolean("screenOff", screenOff).apply()
+        reportScreenSetting()
         showScreen()
+    }
+
+    private fun reportScreenSetting() {
+        if (!music) setResult(
+            RESULT_OK,
+            Intent().putExtra(EXTRA_DIR, dir.path).putExtra(EXTRA_SCREEN_OFF, screenOff)
+        )
     }
 
     private fun stoppedAfterCount() {
@@ -504,7 +542,7 @@ class PlayerActivity : Activity() {
         if (lookingForNext) return
         lookingForNext = true
         val from = dir
-        inBackground {
+        inBackground(work = {
             val found = Media.nextVideoFolder(root, from)?.let { (d, videos) ->
                 // Where that folder's in-order play stopped, if it was started before.
                 val at = resume.next(d)?.let { name -> videos.indexOfFirst { it.name == name } } ?: -1
@@ -514,7 +552,10 @@ class PlayerActivity : Activity() {
                 lookingForNext = false
                 if (!isFinishing && !isDestroyed) then(found)
             }
-        }
+        }, onError = {
+            lookingForNext = false
+            then(null)
+        })
     }
 
     private fun switchTo(next: UpNext) {
@@ -530,7 +571,7 @@ class PlayerActivity : Activity() {
         pending = null
         resume.setNext(dir, files[current].name)
         // The folder list opens on this folder when playing ends.
-        setResult(RESULT_OK, Intent().putExtra(EXTRA_DIR, dir.path))
+        reportScreenSetting()
         player.setMediaItems(items(files), current, resume.position(files[current]))
         player.prepare()
         // Found after leaving the player: it starts on return instead.
