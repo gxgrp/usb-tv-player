@@ -345,7 +345,7 @@ class MainActivity : ComponentActivity() {
         val id = ++loadId
         updateHeader(driveRoot, folder, driveName, null)
         load {
-            val l = Media.list(folder)
+            val l = Media.list(folder, driveRoot)
             deliver(id) {
                 listing = l
                 if (l == null) {
@@ -373,7 +373,7 @@ class MainActivity : ComponentActivity() {
                 actions.scrollTo(0, 0)
                 // Counted after the list shows; dropped as soon as another folder opens.
                 if (l.folders.isNotEmpty()) countTask = submit(counter) {
-                    val all = Media.allVideos(folder).size
+                    val all = Media.allVideos(folder, driveRoot).size
                     deliver(id) { showShuffleAll(all, l) }
                 }
 

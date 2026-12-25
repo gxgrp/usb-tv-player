@@ -9,11 +9,21 @@ object Media {
     private val VIDEO = setOf("mp4", "m4v", "mkv", "webm", "mov", "avi", "ts", "3gp", "flv", "mpg", "mpeg")
     private val AUDIO = setOf("mp3", "flac", "m4a", "aac", "ogg", "oga", "opus", "wav", "amr", "mka")
 
+    /** Folders that Android, Windows and disk checks make on a drive. */
+    private val SYSTEM = setOf("lost.dir", "lost+found", "system volume information", "\$recycle.bin", "recycler")
+    private val FOUND = Regex("found\\.\\d{3}")
+
+    private fun isSystem(name: String, atRoot: Boolean): Boolean {
+        val n = name.lowercase()
+        // Elsewhere, "Android" may well be the owner's own folder.
+        return n in SYSTEM || FOUND.matches(n) || (atRoot && n == "android")
+    }
+
     fun isVideo(f: File) = f.extension.lowercase() in VIDEO
     fun isSong(f: File) = f.extension.lowercase() in AUDIO
 
-    /** Null if the folder can't be read. Hidden entries (".x", macOS "._x") are skipped. */
-    fun list(dir: File): Listing? {
+    /** Null if the folder can't be read. Hidden entries (".x", macOS "._x") and system folders are skipped; [root] is the drive's top. */
+    fun list(dir: File, root: File): Listing? {
         val visible = try {
             dir.listFiles()?.filter { !it.name.startsWith(".") && !it.isHidden } ?: return null
         } catch (_: SecurityException) {
@@ -24,7 +34,7 @@ object Media {
         val songs = ArrayList<File>()
         for (f in visible) {
             when {
-                f.isDirectory -> folders.add(f)
+                f.isDirectory -> if (!isSystem(f.name, atRoot = dir == root)) folders.add(f)
                 isVideo(f) -> videos.add(f)
                 isSong(f) -> songs.add(f)
             }
@@ -33,7 +43,7 @@ object Media {
     }
 
     /** Videos in this folder and all folders inside it, at most [limit]; throws [InterruptedException] once the thread is interrupted. */
-    fun allVideos(dir: File, limit: Int = 50_000): List<File> {
+    fun allVideos(dir: File, root: File, limit: Int = 50_000): List<File> {
         val out = ArrayList<File>()
         val seen = HashSet<String>()
         val pending = ArrayDeque(listOf(dir))
@@ -41,7 +51,7 @@ object Media {
             checkInterrupted()
             val d = pending.removeFirst()
             if (!seen.add(runCatching { d.canonicalPath }.getOrDefault(d.path))) continue
-            val l = list(d) ?: continue
+            val l = list(d, root) ?: continue
             out.addAll(l.videos)
             pending.addAll(l.folders)
         }
@@ -51,10 +61,10 @@ object Media {
     /** The first folder after [dir] beside it, in name order, that holds videos; never outside the drive at [root]. */
     fun nextVideoFolder(root: File, dir: File): Pair<File, List<File>>? {
         if (root.path.isEmpty() || !dir.path.startsWith(root.path + File.separator)) return null
-        val siblings = dir.parentFile?.let(::list)?.folders ?: return null
+        val siblings = dir.parentFile?.let { list(it, root) }?.folders ?: return null
         return siblings.asSequence()
             .filter { byName.compare(it, dir) > 0 }
-            .firstNotNullOfOrNull { f -> checkInterrupted(); list(f)?.videos?.takeIf { it.isNotEmpty() }?.let { f to it } }
+            .firstNotNullOfOrNull { f -> checkInterrupted(); list(f, root)?.videos?.takeIf { it.isNotEmpty() }?.let { f to it } }
     }
 
     /** True when [f] went away with its folder (a drive pulled out), rather than being one missing or bad file. */

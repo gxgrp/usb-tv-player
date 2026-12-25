@@ -220,9 +220,9 @@ class PlayerActivity : Activity() {
         updateWake()
         inBackground(work = {
             val found = when {
-                all -> if (Media.list(dir) == null) null else Media.allVideos(dir)
-                music -> Media.list(dir)?.songs
-                else -> Media.list(dir)?.videos
+                all -> if (Media.list(dir, root) == null) null else Media.allVideos(dir, root)
+                music -> Media.list(dir, root)?.songs
+                else -> Media.list(dir, root)?.videos
             }
             main.post {
                 if (!isFinishing && !isDestroyed) {

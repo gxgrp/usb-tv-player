@@ -19,15 +19,15 @@ class MediaTest {
         file("s1/b.mkv")
         file("s1/deep/c.avi")
         file("s1/song.mp3")
-        assertEquals(setOf("a.mp4", "b.mkv", "c.avi"), Media.allVideos(tmp.root).map { it.name }.toSet())
-        assertEquals(2, Media.allVideos(tmp.root, limit = 2).size)
+        assertEquals(setOf("a.mp4", "b.mkv", "c.avi"), Media.allVideos(tmp.root, tmp.root).map { it.name }.toSet())
+        assertEquals(2, Media.allVideos(tmp.root, tmp.root, limit = 2).size)
     }
 
     @Test fun allVideosStopsOnceInterrupted() {
         file("s1/b.mkv")
         Thread.currentThread().interrupt()
         try {
-            assertThrows(InterruptedException::class.java) { Media.allVideos(tmp.root) }
+            assertThrows(InterruptedException::class.java) { Media.allVideos(tmp.root, tmp.root) }
         } finally {
             Thread.interrupted()
         }
@@ -43,6 +43,15 @@ class MediaTest {
         } finally {
             Thread.interrupted()
         }
+    }
+
+    @Test fun systemFoldersAreSkipped() {
+        for (d in listOf("LOST.DIR", "lost+found", "Android", "System Volume Information", "\$RECYCLE.BIN", "FOUND.000", "Show")) file("$d/x.mp4")
+        file("Show/Android/y.mp4")
+        assertEquals(listOf("Show"), Media.list(tmp.root, tmp.root)!!.folders.map { it.name })
+        assertEquals(listOf("x.mp4", "y.mp4"), Media.allVideos(tmp.root, tmp.root).map { it.name })
+        // Android, found.000 and lost.dir sort before it.
+        assertEquals("Show", Media.nextVideoFolder(tmp.root, File(tmp.root, "A"))?.first?.name)
     }
 
     @Test fun oneMissingFileIsNotARemovedDrive() {
