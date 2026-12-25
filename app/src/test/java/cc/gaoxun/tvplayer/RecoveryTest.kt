@@ -38,6 +38,12 @@ class RecoveryTest {
         assertEquals(Step.GiveUp, fail(305_000, Kind.READ))
     }
 
+    @Test fun unreadableFileIsRetriedOnce() {
+        // Its length never got known.
+        assertEquals(Step.Retry, r.next("a", 0, Long.MIN_VALUE + 1, Kind.READ))
+        assertEquals(Step.GiveUp, r.next("a", 0, Long.MIN_VALUE + 1, Kind.READ))
+    }
+
     @Test fun undecodableFileIsTriedInSoftwareOnly() {
         assertEquals(Step.Retry, fail(0, Kind.DECODER_INIT))
         assertEquals(Step.GiveUp, fail(0, Kind.DECODER_INIT))

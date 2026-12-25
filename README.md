@@ -43,7 +43,7 @@ System folders on the drive (`LOST.DIR`, `Android`, `System Volume Information`,
 
 Any key shows the name and time for a few seconds, and while paused the keys too; on music and with the screen off, the screen goes black again after that.
 
-A video that fails part way carries on: with the software decoder if the TV's own fails, or a little further on if the drive can't read a part. Only when that doesn't help does the next one start.
+A video that fails part way carries on: with the software decoder if the TV's own fails, or a little further on if a part of the file is damaged or can't be read. Only when that doesn't help does the next one start.
 
 Plays MP4, MKV, WebM, MOV, AVI, TS, FLV, MPG videos and MP3, FLAC, M4A/AAC, OGG/Opus, WAV music. AC3, E-AC3, DTS and TrueHD sound is decoded in software when the TV can't.
 

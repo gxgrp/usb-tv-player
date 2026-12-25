@@ -373,7 +373,9 @@ class PlayerActivity : Activity() {
     /** Carries on with [file] after [error] if it can; false to skip the file. */
     private fun recover(file: File, error: PlaybackException): Boolean {
         val kind = when (error.errorCode) {
-            PlaybackException.ERROR_CODE_IO_UNSPECIFIED -> Recovery.Kind.READ
+            // Damaged data on the drive can read without an error and then make no sense.
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> Recovery.Kind.READ
             // The player reports a decoder that hangs as a timeout.
             PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_TIMEOUT -> Recovery.Kind.DECODE
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
