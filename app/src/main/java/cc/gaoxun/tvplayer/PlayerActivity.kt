@@ -28,6 +28,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.PlayerView
 import java.io.File
 import java.util.Date
@@ -118,8 +119,7 @@ class PlayerActivity : Activity() {
     /** Skipped past a file that failed: Continue and Play music point at the next one only once it plays. */
     private var skipping = false
     private var pending: File? = null
-    /** A transient read error gets one more attempt before the file is skipped. */
-    private var retriedReadPath: String? = null
+    private val recovery = Recovery()
     private var job: Thread? = null
 
     private val timeUp = Runnable { timeIsUp() }
@@ -275,6 +275,10 @@ class PlayerActivity : Activity() {
         val renderers = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
+            .setMediaCodecSelector { mime, secure, tunneling ->
+                val found = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+                if (recovery.software) found.sortedBy { !it.softwareOnly } else found
+            }
         val attributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(if (music) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -298,7 +302,6 @@ class PlayerActivity : Activity() {
                 if (state == Player.STATE_READY) {
                     failuresInARow = 0
                     skipping = false
-                    retriedReadPath = null
                     pending?.let {
                         pending = null
                         markCurrent(it)
@@ -314,6 +317,11 @@ class PlayerActivity : Activity() {
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 if (!music) moveTo(player.currentMediaItemIndex, finishedLast = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                 else files.getOrNull(player.currentMediaItemIndex)?.let(::markCurrent)
+                // The software decoder was only for the file before; loading again goes back to the TV's own.
+                if (files.getOrNull(player.currentMediaItemIndex)?.let { recovery.moved(it.path) } == true) {
+                    player.stop()
+                    player.prepare()
+                }
                 // Only videos played to the end count toward the stop; skipped ones don't.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && stopAfter > 0 && ++finished >= stopAfter) {
                     player.pause()
@@ -335,16 +343,7 @@ class PlayerActivity : Activity() {
                     finish()
                     return
                 }
-                // A USB read can fail briefly while the file remains present. Try that file once before skipping it.
-                if (file != null && file.exists() &&
-                    error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED && retriedReadPath != file.path
-                ) {
-                    retriedReadPath = file.path
-                    player.prepare()
-                    player.playWhenReady = mayPlay()
-                    return
-                }
-                if (retriedReadPath == file?.path) retriedReadPath = null
+                if (file != null && recover(file, error)) return
                 val bad = file?.name ?: ""
                 failuresInARow++
                 if (failuresInARow >= files.size) {
@@ -352,7 +351,7 @@ class PlayerActivity : Activity() {
                     finish()
                     return
                 }
-                Toast.makeText(this@PlayerActivity, getString(R.string.cant_play, bad), Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@PlayerActivity, getString(R.string.cant_play, bad, error.errorCodeName.removePrefix("ERROR_CODE_")), Toast.LENGTH_SHORT).show()
                 if (player.hasNextMediaItem()) {
                     skipping = true
                     player.seekToNextMediaItem()
@@ -369,6 +368,31 @@ class PlayerActivity : Activity() {
         player.playWhenReady = mayPlay()
         updateWake()
         showOverlay()
+    }
+
+    /** Carries on with [file] after [error] if it can; false to skip the file. */
+    private fun recover(file: File, error: PlaybackException): Boolean {
+        val kind = when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED -> Recovery.Kind.READ
+            // The player reports a decoder that hangs as a timeout.
+            PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_TIMEOUT -> Recovery.Kind.DECODE
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES -> Recovery.Kind.DECODER_INIT
+            else -> Recovery.Kind.OTHER
+        }
+        val step = recovery.next(file.path, player.currentPosition, player.duration, kind)
+        Log.i(TAG, "Recovery at ${player.currentPosition}: $step, software ${recovery.software}")
+        when (step) {
+            Recovery.Step.GiveUp -> return false
+            Recovery.Step.Retry -> Unit
+            is Recovery.Step.JumpTo -> {
+                Toast.makeText(this, R.string.skipped_part, Toast.LENGTH_SHORT).show()
+                player.seekTo(step.positionMs)
+            }
+        }
+        player.prepare()
+        player.playWhenReady = mayPlay()
+        return true
     }
 
     /** Whether play may start now; past the time stop, this ends play. */

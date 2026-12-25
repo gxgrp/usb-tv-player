@@ -57,7 +57,8 @@
     <string name="up_next">Next: %1$s · %2$s</string>
     <string name="up_next_info">Plays in %d s · OK to play now · Back to stop</string>
     <string name="nothing_to_play">Nothing to play in this folder.</string>
-    <string name="cant_play">Can\'t play: %s</string>
+    <string name="cant_play">Can\'t play: %1$s (%2$s)</string>
+    <string name="skipped_part">Skipped a part that can\'t be played.</string>
     <string name="drive_gone">The USB drive was removed or can\'t be read.</string>
     <string name="cant_play_any">Can\'t play any file in this folder.</string>
     <string name="video_n">Video %1$d of %2$d</string>
