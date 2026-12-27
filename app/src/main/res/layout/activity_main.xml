@@ -85,6 +85,17 @@
                 android:paddingEnd="38dp">
 
                 <Button
+                    android:id="@+id/continue_last"
+                    style="@style/ActionButton"
+                    android:background="@drawable/primary_btn_bg"
+                    android:drawableStart="@drawable/ic_play"
+                    android:ellipsize="middle"
+                    android:maxWidth="360dp"
+                    android:nextFocusUp="@id/stop_after"
+                    android:singleLine="true"
+                    android:visibility="gone" />
+
+                <Button
                     android:id="@+id/continue_videos"
                     style="@style/ActionButton"
                     android:background="@drawable/primary_btn_bg"

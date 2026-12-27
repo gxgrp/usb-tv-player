@@ -58,6 +58,13 @@ object Media {
         return if (out.size > limit) out.subList(0, limit) else out
     }
 
+    /** How to name [f] from [dir]: "video" in it, "folder › video" anywhere below; null when it's elsewhere. */
+    fun labelFrom(dir: File, f: File): String? {
+        if (!f.path.startsWith(dir.path + File.separator)) return null
+        val name = f.nameWithoutExtension.ifEmpty { f.name }
+        return if (f.parentFile == dir) name else "${f.parentFile?.name} › $name"
+    }
+
     /** The first folder after [dir] beside it, in name order, that holds videos; never outside the drive at [root]. */
     fun nextVideoFolder(root: File, dir: File): Pair<File, List<File>>? {
         if (root.path.isEmpty() || !dir.path.startsWith(root.path + File.separator)) return null

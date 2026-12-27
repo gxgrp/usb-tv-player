@@ -23,6 +23,15 @@ class MediaTest {
         assertEquals(2, Media.allVideos(tmp.root, tmp.root, limit = 2).size)
     }
 
+    @Test fun labelFromNamesVideosInAndBelowAFolder() {
+        val f = File("/usb/a/b/c.mp4")
+        assertEquals("c", Media.labelFrom(File("/usb/a/b"), f))
+        assertEquals("b › c", Media.labelFrom(File("/usb/a"), f))
+        assertEquals("b › c", Media.labelFrom(File("/usb"), f))
+        assertEquals(null, Media.labelFrom(File("/usb/a/b2"), f))
+        assertEquals(null, Media.labelFrom(File("/usb/a/b/c"), File("/usb/a/b/c2/d.mp4")))
+    }
+
     @Test fun allVideosStopsOnceInterrupted() {
         file("s1/b.mkv")
         Thread.currentThread().interrupt()

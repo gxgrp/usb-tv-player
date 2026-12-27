@@ -42,6 +42,8 @@ class PlayerActivity : Activity() {
         const val EXTRA_ROOT = "root"
         const val EXTRA_MODE = "mode"
         const val EXTRA_START = "start"
+        /** Name of the file to start from, instead of [EXTRA_START]. */
+        const val EXTRA_FILE = "file"
         const val EXTRA_SHUFFLE = "shuffle"
         const val EXTRA_ALL = "all"
         const val EXTRA_STOP_AFTER = "stopAfter"
@@ -264,7 +266,8 @@ class PlayerActivity : Activity() {
         val start = when {
             restoring -> Queue.restoreIndex(files, restorePath, restoreIndex)
             shuffled -> 0
-            else -> intent.getIntExtra(EXTRA_START, 0).coerceIn(0, files.size - 1)
+            else -> (intent.getStringExtra(EXTRA_FILE)?.let { name -> files.indexOfFirst { it.name == name } }
+                ?: intent.getIntExtra(EXTRA_START, 0)).coerceIn(0, files.size - 1)
         }
         val at = when {
             restoring && files[start].path == restorePath -> restorePos
@@ -425,6 +428,7 @@ class PlayerActivity : Activity() {
             pending = f
             return
         }
+        if (!music) resume.setLast(f)
         if (ordered) resume.setNext(dir, f.name)
         if (music && !shuffled) resume.setSong(dir, f.name)
     }
@@ -541,6 +545,7 @@ class PlayerActivity : Activity() {
     private fun ended() {
         panel.hide()
         files.getOrNull(current)?.let(resume::clear)
+        resume.setLast(null)
         if (!ordered) {
             finish()
             return
@@ -595,7 +600,7 @@ class PlayerActivity : Activity() {
         keepPlace = false
         skipping = false
         pending = null
-        resume.setNext(dir, files[current].name)
+        markCurrent(files[current])
         // The folder list opens on this folder when playing ends.
         reportScreenSetting()
         player.setMediaItems(items(files), current, resume.position(files[current]))

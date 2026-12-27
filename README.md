@@ -6,7 +6,7 @@ Plays videos and music from a USB drive on a 64-bit Android TV or TV box, with t
 
 1. Plug in the USB drive and open **USB Player**. With one drive, it opens straight away; it also reopens the last folder you played from.
 2. Go to a folder. At the top:
-   - **Continue**: carries on with the video where playing in order stopped last time, at the place it stopped. Shown after you've left a folder's videos part way.
+   - **Continue**: carries on with the video where playing in order stopped last time, at the place it stopped. Shown after you've left a folder's videos part way. The video you played last, shuffled or not, has a Continue in its folder and in every folder above it (`Continue: Season 2 › Episode 5`).
    - **Play videos**: every video in the folder, in name order (2 before 10). After the last one, the next folder beside it that has videos (`Season 2` after `Season 1`) starts in 10 seconds, where its own Continue would; press OK to start it now, or Back to stop. With no such folder, goes back to the folder.
    - **Shuffle videos**: the same videos in random order.
    - **Shuffle all folders**: the videos in this folder and every folder inside it, in random order. Shown when folders inside have videos.

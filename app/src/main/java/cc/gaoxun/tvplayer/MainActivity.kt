@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var subtitle: TextView
     private lateinit var settings: View
     private lateinit var actions: HorizontalScrollView
+    private lateinit var continueLast: Button
     private lateinit var continueVideos: Button
     private lateinit var playVideos: Button
     private lateinit var shuffleVideos: Button
@@ -123,6 +124,7 @@ class MainActivity : ComponentActivity() {
         subtitle = findViewById(R.id.subtitle)
         settings = findViewById(R.id.settings)
         actions = findViewById(R.id.actions)
+        continueLast = findViewById(R.id.continue_last)
         continueVideos = findViewById(R.id.continue_videos)
         playVideos = findViewById(R.id.play_videos)
         shuffleVideos = findViewById(R.id.shuffle_videos)
@@ -138,6 +140,10 @@ class MainActivity : ComponentActivity() {
         list.adapter = adapter
         panel = SidePanel(this, findViewById<ViewGroup>(android.R.id.content))
 
+        continueLast.setOnClickListener {
+            val f = resume.last() ?: return@setOnClickListener
+            play(PlayerActivity.MODE_VIDEO, 0, shuffle = false, file = f)
+        }
         continueVideos.setOnClickListener {
             val l = listing ?: return@setOnClickListener
             play(PlayerActivity.MODE_VIDEO, l.videos.indexOfFirst { it.name == resumeName(l) }, shuffle = false)
@@ -366,10 +372,10 @@ class MainActivity : ComponentActivity() {
                 showContinue(l)
                 shuffleVideos.visibility = if (l.videos.size > 1) View.VISIBLE else View.GONE
                 shuffleAll.visibility = View.GONE
-                settings.visibility = if (l.videos.isNotEmpty()) View.VISIBLE else View.GONE
+                settings.visibility = if (l.videos.isNotEmpty() || continueLast.isVisible) View.VISIBLE else View.GONE
                 playMusic.visibility = if (l.songs.isNotEmpty()) View.VISIBLE else View.GONE
                 shuffleMusic.visibility = if (l.songs.size > 1) View.VISIBLE else View.GONE
-                actions.visibility = if (l.videos.isEmpty() && l.songs.isEmpty()) View.GONE else View.VISIBLE
+                actions.visibility = if (l.videos.isEmpty() && l.songs.isEmpty() && !continueLast.isVisible) View.GONE else View.VISIBLE
                 actions.scrollTo(0, 0)
                 // Counted after the list shows; dropped as soon as another folder opens.
                 if (l.folders.isNotEmpty()) countTask = submit(counter) {
@@ -384,7 +390,7 @@ class MainActivity : ComponentActivity() {
                         list.post { list.findViewHolderForAdapterPosition(at)?.itemView?.requestFocus() }
                     }
                     actions.isVisible ->
-                        listOf(continueVideos, playVideos, playMusic).first { it.isVisible }.requestFocus()
+                        focusAction()
                     else -> list.post { list.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
                 }
             }
@@ -479,6 +485,25 @@ class MainActivity : ComponentActivity() {
             // Back from playing part way: Continue is what you'd press next.
             if (playVideos.hasFocus()) continueVideos.requestFocus()
         }
+        showContinueLast(l, name)
+    }
+
+    /** The video played last, in this folder or any inside it, unless it's the one Continue ([own]) or Play videos starts. */
+    private fun showContinueLast(l: Listing, own: String?) {
+        val d = dir ?: return
+        val f = resume.last()?.takeIf { it.isFile }
+        val label = f?.let { Media.labelFrom(d, it) }
+        val covered = f != null && f.parentFile == d &&
+            (f.name == own || (f.name == l.videos.firstOrNull()?.name && resume.position(f) == 0L))
+        val show = label != null && !covered
+        val hadFocus = continueLast.hasFocus()
+        if (show) continueLast.text = getString(R.string.continue_video, label)
+        continueLast.visibility = if (show) View.VISIBLE else View.GONE
+        if (hadFocus && !show) focusAction()
+    }
+
+    private fun focusAction() {
+        listOf(continueLast, continueVideos, playVideos, playMusic).firstOrNull { it.isVisible }?.requestFocus()
     }
 
     /** The song "Play music" starts from: where in-order music last played, else the first. */
@@ -626,8 +651,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun play(mode: String, start: Int, shuffle: Boolean, all: Boolean = false) {
-        val folder = dir ?: return
+    /** Plays this folder from [start], or the folder of [file] from that file. */
+    private fun play(mode: String, start: Int, shuffle: Boolean, all: Boolean = false, file: File? = null) {
+        val folder = file?.parentFile ?: dir ?: return
         prefs.edit()
             .putString("dir", folder.path)
             .putString("root", root?.path)
@@ -639,6 +665,7 @@ class MainActivity : ComponentActivity() {
                 .putExtra(PlayerActivity.EXTRA_ROOT, root?.path)
                 .putExtra(PlayerActivity.EXTRA_MODE, mode)
                 .putExtra(PlayerActivity.EXTRA_START, start.coerceAtLeast(0))
+                .putExtra(PlayerActivity.EXTRA_FILE, file?.name)
                 .putExtra(PlayerActivity.EXTRA_SHUFFLE, shuffle)
                 .putExtra(PlayerActivity.EXTRA_ALL, all)
                 .putExtra(PlayerActivity.EXTRA_STOP_AFTER, if (mode == PlayerActivity.MODE_VIDEO) stopAfterCount() else 0)
